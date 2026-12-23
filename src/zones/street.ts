@@ -20,13 +20,11 @@ export function createStreetZone(): ZoneData {
     cells.push(row);
   }
 
-  // Tall Night City street facade wall
   for (let x = 0; x < width; x++) {
     cells[0][x].prop = 'wall_street';
     cells[0][x].solid = true;
   }
 
-  // Megabuilding Lobby Door recessed cleanly into the background facade
   cells[0][2].prop = 'door_to_apt';
   cells[0][2].solid = true;
   cells[0][2].interactable = {
@@ -41,7 +39,6 @@ export function createStreetZone(): ZoneData {
     targetSpawn: { x: 6, y: 1 }
   };
 
-  // Street Ramen Stall neatly tucked on the upper sidewalk
   cells[1][5].prop = 'ramen_stall';
   cells[1][5].solid = true;
   cells[1][5].interactable = {
@@ -54,7 +51,6 @@ export function createStreetZone(): ZoneData {
     minutesCost: 45
   };
 
-  // Ni-Cola Vending Machine flush on the sidewalk right side
   cells[1][8].prop = 'vending';
   cells[1][8].solid = true;
   cells[1][8].interactable = {
@@ -67,7 +63,6 @@ export function createStreetZone(): ZoneData {
     minutesCost: 5
   };
 
-  // Curbside streetlamps & glowing holo-sign aligned cleanly along the sidewalk edge
   cells[2][1].prop = 'streetlamp';
   cells[2][1].solid = true;
 
@@ -83,6 +78,15 @@ export function createStreetZone(): ZoneData {
     width,
     height,
     spawn: { x: 2, y: 2 },
-    cells
+    cells,
+    decals: [
+      { kind: 'neon_spill_pink', x: 5.0, y: 2.6, alpha: 0.65 },
+      { kind: 'neon_spill_yellow', x: 2.2, y: 3.1, alpha: 0.6 },
+      { kind: 'neon_spill_yellow', x: 7.2, y: 3.1, alpha: 0.6 },
+      { kind: 'puddle_ripple', x: 4.5, y: 6.5, alpha: 0.65 },
+      { kind: 'puddle_ripple', x: 6.8, y: 7.8, alpha: 0.55 },
+      { kind: 'trash_bag', x: 1.5, y: 8.6, alpha: 0.9 },
+      { kind: 'flyer_scatter', x: 5.5, y: 5.2, alpha: 0.75 }
+    ]
   };
 }

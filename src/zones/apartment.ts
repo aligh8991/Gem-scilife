@@ -19,23 +19,19 @@ export function createApartmentZone(): ZoneData {
     cells.push(row);
   }
 
-  // Seamless L-corner join
   cells[0][0].prop = 'wall_apt_corner';
   cells[0][0].solid = true;
 
-  // Continuous back-right wall with twin Night City skyline windows
   for (let x = 1; x < width; x++) {
     cells[0][x].prop = x === 3 || x === 4 ? 'wall_window' : 'wall_apt';
     cells[0][x].solid = true;
   }
 
-  // Continuous back-left wall (oriented along Y — no more picket-fence gaps!)
   for (let y = 1; y < height; y++) {
     cells[y][0].prop = 'wall_apt_left';
     cells[y][0].solid = true;
   }
 
-  // Bed tucked flush in the back-left sleeping nook
   cells[2][1].prop = 'bed';
   cells[2][1].solid = true;
   cells[2][1].interactable = {
@@ -48,7 +44,6 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 360
   };
 
-  // Synth-Coffee Fridge flush against back wall (left side)
   cells[1][2].prop = 'fridge';
   cells[1][2].solid = true;
   cells[1][2].interactable = {
@@ -61,7 +56,6 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 20
   };
 
-  // Cyberdeck Terminal desk flush against back wall (right side)
   cells[1][5].prop = 'terminal';
   cells[1][5].solid = true;
   cells[1][5].interactable = {
@@ -74,7 +68,6 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 120
   };
 
-  // Elevator Exit Door recessed cleanly into the back wall right corner
   cells[0][7].prop = 'door_to_street';
   cells[0][7].solid = true;
   cells[0][7].interactable = {
@@ -95,6 +88,12 @@ export function createApartmentZone(): ZoneData {
     width,
     height,
     spawn: { x: 3, y: 4 },
-    cells
+    cells,
+    decals: [
+      { kind: 'rug_shadow', x: 3.5, y: 4.5, alpha: 0.35 },
+      { kind: 'cable_strip', x: 2.3, y: 1.6, alpha: 0.85 },
+      { kind: 'neon_spill_cyan', x: 3.5, y: 1.4, alpha: 0.65 },
+      { kind: 'neon_spill_yellow', x: 6.8, y: 1.2, alpha: 0.55 }
+    ]
   };
 }
