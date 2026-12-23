@@ -36,9 +36,8 @@ body,
   pointer-events: auto;
 }
 
-/* Stardew-style 9-slice / stepped-bevel cyberpunk panel */
 .sv-panel {
-  background: linear-gradient(180deg, rgba(24, 21, 46, 0.94) 0%, rgba(13, 12, 28, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(24, 21, 46, 0.95) 0%, rgba(13, 12, 28, 0.97) 100%);
   border: 2px solid #29f0ff;
   box-shadow:
     inset 0 0 0 2px #100e20,
@@ -49,7 +48,16 @@ body,
   color: #f4f7ff;
 }
 
-/* Top-Left Stardew Clock + Energy + Eurodollars Widget */
+.sv-scroll-drawer,
+.sv-journal-drawer,
+.neon-customizer-drawer {
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #29f0ff rgba(16, 14, 32, 0.7);
+}
+
 .sv-clock-hud {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
@@ -81,7 +89,7 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 155px;
+  max-width: 165px;
 }
 
 .sv-stat-row {
@@ -125,7 +133,6 @@ body,
   transition: width 0.2s ease;
 }
 
-/* Top-Right Action Bar (Zoom, Customize, SFX, Fullscreen) */
 .sv-topbar-actions {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
@@ -133,8 +140,8 @@ body,
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
-  max-width: calc(100vw - 190px);
+  gap: 5px;
+  max-width: calc(100vw - 188px);
   z-index: 45;
 }
 
@@ -144,17 +151,16 @@ body,
   border: 2px solid #29f0ff;
   box-shadow: inset 0 0 0 1px #100e20, 0 3px 0 #100e20;
   border-radius: 5px;
-  padding: 6px 9px;
-  font-size: 10px;
+  padding: 6px 8px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   cursor: pointer;
   line-height: 1;
 }
 
 .sv-btn:active {
   transform: translateY(2px);
-  box-shadow: inset 0 0 0 1px #100e20, 0 1px 0 #100e20;
 }
 
 .sv-btn--gold {
@@ -172,13 +178,12 @@ body,
   border: 1px solid #4f5a7a;
   border-radius: 5px;
   padding: 6px 7px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
   color: #9fb0d4;
   line-height: 1;
 }
 
-/* Bottom-Left Virtual Thumbstick (Stardew mobile style) */
 .sv-joystick-zone {
   position: fixed;
   left: max(18px, env(safe-area-inset-left));
@@ -209,7 +214,6 @@ body,
   pointer-events: none;
 }
 
-/* Bottom-Right Interact Button */
 .sv-interact-btn {
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
@@ -236,11 +240,6 @@ body,
   box-shadow: 0 3px 0 #100e20;
 }
 
-.sv-interact-btn:active:not(:disabled) {
-  transform: translateY(3px);
-}
-
-/* Stardew-style bottom dialogue / action banner */
 .hud-prompt {
   position: fixed;
   bottom: max(142px, calc(env(safe-area-inset-bottom) + 122px));
@@ -293,27 +292,41 @@ body,
   white-space: nowrap;
 }
 
-/* Non-blocking portrait rotation hint pill */
-.rotate-hint,
-.orientation-overlay,
-[data-rotate-overlay] {
-  position: fixed;
-  left: 50%;
-  bottom: max(8px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 35;
-  pointer-events: none;
-  background: rgba(16, 15, 34, 0.88);
-  color: #29f0ff;
-  border: 1px solid rgba(41, 240, 255, 0.6);
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 10px;
-  font-weight: 700;
-  white-space: nowrap;
+.landscape-gate {
+  display: none;
 }
 
-@media (orientation: landscape) {
+@media (orientation: portrait) {
+  .landscape-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 35%, rgba(41, 240, 255, 0.14), #090914 70%);
+    color: #f4f7ff;
+    pointer-events: auto;
+  }
+
+  .landscape-gate-title {
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 1.2px;
+    color: #29f0ff;
+  }
+
+  .landscape-gate-sub {
+    font-size: 12px;
+    color: #c8d4f0;
+    max-width: 280px;
+    line-height: 1.45;
+  }
+
   .rotate-hint,
   .orientation-overlay,
   [data-rotate-overlay] {
