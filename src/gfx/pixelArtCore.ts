@@ -1,32 +1,17 @@
-import { Texture } from 'pixi.js';
-import { PALETTE, rampHex } from '../config/palette';
+import { CanvasSource, Texture } from 'pixi.js';
 
 export interface PixelBuffer {
-  w: number;
-  h: number;
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
 }
 
-const BAYER2 = [
-  [0, 2],
-  [3, 1]
+const BAYER_4X4 = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5]
 ];
-
-export function createPixelBuffer(w: number, h: number): PixelBuffer {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  return { w, h, canvas, ctx };
-}
-
-export function bufferToTexture(buf: PixelBuffer): Texture {
-  const tex = Texture.from(buf.canvas);
-  tex.source.scaleMode = 'nearest';
-  return tex;
-}
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -39,106 +24,106 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-export function bayerPick(x: number, y: number, ratio: number): boolean {
-  return ratio > (BAYER2[y & 1][x & 1] + 0.5) / 4;
+export function bayerPick(x: number, y: number, threshold: number): boolean {
+  const v = (BAYER_4X4[y & 3][x & 3] + 0.5) / 16;
+  return threshold > v;
+}
+
+function parseColor(color: string): [number, number, number, number] {
+  const trimmed = color.trim();
+  if (trimmed.startsWith('rgba(')) {
+    const parts = trimmed
+      .slice(5, -1)
+      .split(',')
+      .map((s) => Number(s.trim()));
+    return [
+      parts[0] || 0,
+      parts[1] || 0,
+      parts[2] || 0,
+      Math.round((parts[3] ?? 1) * 255)
+    ];
+  }
+  const hex = trimmed.replace('#', '');
+  const full =
+    hex.length === 3
+      ? hex
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : hex;
+  const num = Number.parseInt(full, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const a = full.length === 8 ? num & 255 : 255;
+  return [r, g, b, a];
+}
+
+export function rampHex(hex: string, delta: number): string {
+  const [r0, g0, b0] = parseColor(hex);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  if (delta >= 0) {
+    // Hue-shifted warm highlight ramp (slight red/yellow lift, gentle blue restraint)
+    const r = clamp(r0 + (255 - r0) * delta * 0.92 + delta * 14);
+    const g = clamp(g0 + (255 - g0) * delta * 0.85 + delta * 6);
+    const b = clamp(b0 + (255 - b0) * delta * 0.62);
+    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+  }
+  // Hue-shifted cool shadow ramp (deeper indigo/cyan pull)
+  const amt = Math.min(1, -delta);
+  const r = clamp(r0 * (1 - amt * 0.92));
+  const g = clamp(g0 * (1 - amt * 0.84));
+  const b = clamp(b0 * (1 - amt * 0.68) + amt * 18);
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+export function createPixelBuffer(width: number, height: number): PixelBuffer {
+  return {
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4)
+  };
 }
 
 export function putPx(buf: PixelBuffer, x: number, y: number, color: string): void {
-  const ix = Math.round(x);
-  const iy = Math.round(y);
-  if (ix < 0 || iy < 0 || ix >= buf.w || iy >= buf.h) return;
-  buf.ctx.fillStyle = color;
-  buf.ctx.fillRect(ix, iy, 1, 1);
-}
-
-export function fillRectPx(buf: PixelBuffer, x: number, y: number, w: number, h: number, color: string): void {
-  buf.ctx.fillStyle = color;
-  buf.ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-}
-
-export function drawAsciiStamp(
-  buf: PixelBuffer,
-  originX: number,
-  originY: number,
-  rows: string[],
-  palette: Record<string, string>,
-  flipX = false
-): void {
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r];
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === '.' || ch === ' ') continue;
-      const color = palette[ch];
-      if (!color) continue;
-      const pxX = flipX ? originX + (row.length - 1 - c) : originX + c;
-      putPx(buf, pxX, originY + r, color);
-    }
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  if (ix < 0 || iy < 0 || ix >= buf.width || iy >= buf.height) return;
+  const [r, g, b, a] = parseColor(color);
+  if (a === 0) return;
+  const idx = (iy * buf.width + ix) * 4;
+  if (a === 255) {
+    buf.data[idx] = r;
+    buf.data[idx + 1] = g;
+    buf.data[idx + 2] = b;
+    buf.data[idx + 3] = 255;
+    return;
   }
+  const srcA = a / 255;
+  const dstA = buf.data[idx + 3] / 255;
+  const outA = srcA + dstA * (1 - srcA);
+  if (outA <= 0) return;
+  buf.data[idx] = Math.round((r * srcA + buf.data[idx] * dstA * (1 - srcA)) / outA);
+  buf.data[idx + 1] = Math.round((g * srcA + buf.data[idx + 1] * dstA * (1 - srcA)) / outA);
+  buf.data[idx + 2] = Math.round((b * srcA + buf.data[idx + 2] * dstA * (1 - srcA)) / outA);
+  buf.data[idx + 3] = Math.round(outA * 255);
 }
 
-/**
- * Rasterizes a filled polygon directly into discrete pixel cells with
- * optional Stardew-style selective outlining (sel-out).
- */
-export function fillPolyPx(
+export function fillRectPx(
   buf: PixelBuffer,
-  pts: Array<[number, number]>,
-  baseHex: string,
-  rampShift = 0,
-  outlineHex?: string,
-  lightDir: 'top-left' | 'top-right' = 'top-left'
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string
 ): void {
-  if (pts.length < 3) return;
-  const minY = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]))));
-  const maxY = Math.min(buf.h - 1, Math.ceil(Math.max(...pts.map((p) => p[1]))));
-  const minX = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0]))));
-  const maxX = Math.min(buf.w - 1, Math.ceil(Math.max(...pts.map((p) => p[0]))));
-
-  const mask = new Uint8Array((maxX - minX + 1) * (maxY - minY + 1));
-  const stride = maxX - minX + 1;
-
-  for (let y = minY; y <= maxY; y++) {
-    const py = y + 0.5;
-    const nodes: number[] = [];
-    let j = pts.length - 1;
-    for (let i = 0; i < pts.length; i++) {
-      const yi = pts[i][1];
-      const yj = pts[j][1];
-      if ((yi < py && yj >= py) || (yj < py && yi >= py)) {
-        const x = pts[i][0] + ((py - yi) / (yj - yi)) * (pts[j][0] - pts[i][0]);
-        nodes.push(x);
-      }
-      j = i;
-    }
-    nodes.sort((a, b) => a - b);
-    for (let i = 0; i < nodes.length - 1; i += 2) {
-      const startX = Math.max(minX, Math.ceil(nodes[i]));
-      const endX = Math.min(maxX, Math.floor(nodes[i + 1]));
-      for (let x = startX; x <= endX; x++) {
-        mask[(y - minY) * stride + (x - minX)] = 1;
-      }
-    }
-  }
-
-  const fillColor = rampHex(baseHex, rampShift);
-  for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      const idx = (y - minY) * stride + (x - minX);
-      if (!mask[idx]) continue;
-
-      let color = fillColor;
-      if (outlineHex) {
-        const nUp = y > minY ? mask[(y - 1 - minY) * stride + (x - minX)] : 0;
-        const nDown = y < maxY ? mask[(y + 1 - minY) * stride + (x - minX)] : 0;
-        const nLeft = x > minX ? mask[(y - minY) * stride + (x - 1 - minX)] : 0;
-        const nRight = x < maxX ? mask[(y - minY) * stride + (x + 1 - minX)] : 0;
-        if (!nUp || !nDown || !nLeft || !nRight) {
-          const litEdge = lightDir === 'top-left' ? !nUp || !nLeft : !nUp || !nRight;
-          color = litEdge ? rampHex(outlineHex, 0.35) : rampHex(outlineHex, -0.2);
-        }
-      }
-      putPx(buf, x, y, color);
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.floor(x + w);
+  const y1 = Math.floor(y + h);
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      putPx(buf, px, py, color);
     }
   }
 }
@@ -149,14 +134,20 @@ export function stampEllipseShadow(
   cy: number,
   rx: number,
   ry: number,
-  alpha = 0.42
+  alpha = 0.4
 ): void {
-  const color = `rgba(16, 12, 32, ${alpha})`;
-  for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) {
-    for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
-      const norm = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-      if (norm <= 1.0 && (norm <= 0.72 || bayerPick(cx + dx, cy + dy, 0.55))) {
-        putPx(buf, cx + dx, cy + dy, color);
+  const x0 = Math.floor(cx - rx);
+  const x1 = Math.ceil(cx + rx);
+  const y0 = Math.floor(cy - ry);
+  const y1 = Math.ceil(cy + ry);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const nx = (x - cx) / Math.max(0.001, rx);
+      const ny = (y - cy) / Math.max(0.001, ry);
+      const d2 = nx * nx + ny * ny;
+      if (d2 <= 1) {
+        const falloff = (1 - d2) * alpha;
+        putPx(buf, x, y, `rgba(9, 9, 20, ${falloff.toFixed(3)})`);
       }
     }
   }
@@ -169,16 +160,47 @@ export function stampGlowHalo(
   w: number,
   h: number,
   color: string,
-  alpha = 0.65
+  alpha = 0.7
 ): void {
-  buf.ctx.save();
-  buf.ctx.globalAlpha = alpha * 0.35;
-  fillRectPx(buf, x - 3, y - 3, w + 6, h + 6, color);
-  buf.ctx.globalAlpha = alpha * 0.65;
-  fillRectPx(buf, x - 1, y - 1, w + 2, h + 2, color);
-  buf.ctx.globalAlpha = alpha;
-  fillRectPx(buf, x, y, w, h, color);
-  buf.ctx.restore();
+  const [r, g, b] = parseColor(color);
+  const padX = Math.max(2, Math.round(w * 0.35));
+  const padY = Math.max(2, Math.round(h * 0.35));
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const rx = w / 2 + padX;
+  const ry = h / 2 + padY;
+
+  for (let py = Math.floor(y - padY); py <= Math.ceil(y + h + padY); py++) {
+    for (let px = Math.floor(x - padX); px <= Math.ceil(x + w + padX); px++) {
+      if (px < 0 || py < 0 || px >= buf.width || py >= buf.height) continue;
+      const dx = (px - cx) / Math.max(1, rx);
+      const dy = (py - cy) / Math.max(1, ry);
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist >= 1) continue;
+      const strength = Math.pow(1 - dist, 1.8) * alpha;
+      const idx = (py * buf.width + px) * 4;
+      const addA = Math.min(255, Math.round(strength * 255));
+      buf.data[idx] = Math.min(255, buf.data[idx] + Math.round((r * addA) / 255));
+      buf.data[idx + 1] = Math.min(255, buf.data[idx + 1] + Math.round((g * addA) / 255));
+      buf.data[idx + 2] = Math.min(255, buf.data[idx + 2] + Math.round((b * addA) / 255));
+      buf.data[idx + 3] = Math.max(buf.data[idx + 3], addA);
+    }
+  }
 }
 
-export { PALETTE };
+export function bufferToTexture(buf: PixelBuffer): Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = buf.width;
+  canvas.height = buf.height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(buf.width, buf.height);
+    img.data.set(buf.data);
+    ctx.putImageData(img, 0, 0);
+  }
+  const source = new CanvasSource({
+    resource: canvas,
+    scaleMode: 'nearest'
+  });
+  return new Texture({ source });
+}
