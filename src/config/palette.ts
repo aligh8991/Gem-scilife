@@ -1,55 +1,54 @@
 /**
- * Hue-shifted Cyberpunk 2077-inspired palette & ramp helpers.
- * Shadows shift cooler (indigo/plum), highlights shift warmer (pale gold/cream).
+ * Stardew-inspired hue-shifted cyberpunk palette.
+ * Shadows shift cool indigo/plum; highlights shift warm pale-gold/cream.
  */
 export const PALETTE = {
-  // Outlines & Voids (never harsh pure black)
-  void: '#070811',
-  ink: '#100e20',
-  shadow: '#16172c',
+  void: '#090914',
+  ink: '#1a1329',
+  shadow: '#1e1d36',
 
-  // Apartment Surfaces (warm-cool cozy slate-wood balance)
-  aptFloorA: '#23263d',
-  aptFloorB: '#2b2e4a',
-  aptFloorHi: '#3d4163',
-  aptRugA: '#5a163a',
-  aptRugB: '#862054',
-  aptWallBase: '#292d47',
-  aptWallTop: '#41476b',
-  aptWallTrim: '#fcee0a',
+  // Cozy Cyberpunk Apartment (warm slate-wood balance, never flat grey)
+  aptFloorA: '#35314a',
+  aptFloorB: '#423c59',
+  aptFloorHi: '#5a5275',
+  aptRugA: '#6e1d49',
+  aptRugB: '#9e2b65',
+  aptWallBase: '#333654',
+  aptWallTop: '#565c85',
+  aptWallTrim: '#f5d547',
 
-  // Street Surfaces
-  asphaltA: '#171b2b',
-  asphaltB: '#1f253a',
-  asphaltWet: '#2b3b5a',
-  sidewalkA: '#373e56',
-  sidewalkB: '#4a526e',
-  crosswalk: '#e3e8f2',
+  // Wet Night City Street
+  asphaltA: '#1c2033',
+  asphaltB: '#252b42',
+  asphaltWet: '#32486b',
+  sidewalkA: '#434966',
+  sidewalkB: '#596182',
+  crosswalk: '#e8edf5',
 
-  // Cyberpunk Neons
-  neonYellow: '#fcee0a',
-  neonCyan: '#00f0ff',
-  neonPink: '#ff007f',
-  neonGreen: '#39ff14',
-  neonAmber: '#ff9e00',
-  neonPurple: '#9b5de5',
+  // Neon Accents (budgeted for focal objects & signage)
+  neonYellow: '#f7df38',
+  neonCyan: '#29f0ff',
+  neonPink: '#ff2a85',
+  neonGreen: '#4dff79',
+  neonAmber: '#ff9d2e',
+  neonPurple: '#a86bff',
 
-  // Props
-  bedFrame: '#383d59',
-  bedSheet: '#d92662',
-  bedPillow: '#d4dce8',
-  metalDark: '#23283d',
-  metalMid: '#48526e',
-  metalLight: '#8593b5',
-  woodWarm: '#6b442d',
+  // Furniture & Props
+  bedFrame: '#3e3957',
+  bedSheet: '#d9386b',
+  bedPillow: '#dde4f0',
+  metalDark: '#262b42',
+  metalMid: '#4f5a7a',
+  metalLight: '#8e9bbd',
+  woodWarm: '#825236',
 
-  // Player
-  skin: '#f2be99',
-  hair: '#00f0ff',
-  jacket: '#fcee0a',
-  jacketShade: '#c7aa14',
-  pants: '#1c2236',
-  boots: '#ff007f'
+  // Stardew-proportioned Character Defaults
+  skin: '#f5c7a3',
+  hair: '#29f0ff',
+  jacket: '#f7df38',
+  jacketShade: '#c49d1b',
+  pants: '#28304d',
+  boots: '#ff2a85'
 } as const;
 
 export interface Rgb {
@@ -72,36 +71,35 @@ export function rgba(rgb: Rgb, alpha = 1): string {
   const r = clampByte(rgb.r);
   const g = clampByte(rgb.g);
   const b = clampByte(rgb.b);
-  return alpha >= 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${alpha})`;
+  return alpha >= 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${cb_safe(rgb.b)},${alpha})`;
 }
 
-/**
- * Hue-shifted ramp step:
- * - t < 0: shifts toward cool indigo/plum shadow
- * - t > 0: shifts toward warm pale-gold highlight
- */
+function cb_safe(v: number): number {
+  return clampByte(v);
+}
+
 export function rampHex(hex: string, t: number, alpha = 1): string {
   const base = hexToRgb(hex);
   const clamped = Math.max(-1, Math.min(1, t));
 
   if (clamped < 0) {
     const k = -clamped;
-    const cool = { r: 22, g: 18, b: 48 };
+    const cool = { r: 28, g: 20, b: 58 };
     return rgba(
       {
-        r: base.r * (1 - k * 0.58) + cool.r * (k * 0.25),
-        g: base.g * (1 - k * 0.62) + cool.g * (k * 0.22),
-        b: base.b * (1 - k * 0.45) + cool.b * (k * 0.35)
+        r: base.r * (1 - k * 0.54) + cool.r * (k * 0.28),
+        g: base.g * (1 - k * 0.58) + cool.g * (k * 0.24),
+        b: base.b * (1 - k * 0.42) + cool.b * (k * 0.36)
       },
       alpha
     );
   }
 
-  const warm = { r: 255, g: 244, b: 204 };
+  const warm = { r: 255, g: 244, b: 210 };
   return rgba(
     {
-      r: base.r + (warm.r - base.r) * (clamped * 0.42),
-      g: base.g + (warm.g - base.g) * (clamped * 0.38),
+      r: base.r + (warm.r - base.r) * (clamped * 0.44),
+      g: base.g + (warm.g - base.g) * (clamped * 0.39),
       b: base.b + (warm.b - base.b) * (clamped * 0.28)
     },
     alpha
