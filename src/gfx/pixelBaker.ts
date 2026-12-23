@@ -18,7 +18,6 @@ function toNearestTexture(canvas: HTMLCanvasElement): Texture {
   return tex;
 }
 
-/** Deterministic PRNG so every baked asset is reproducible and crisp. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -43,43 +42,152 @@ function rgbStr(r: number, g: number, b: number, a = 1): string {
   return a >= 1 ? `rgb(${cr},${cg},${cb})` : `rgba(${cr},${cg},${cb},${a})`;
 }
 
-function shadeHex(hex: string, factor: number, alpha = 1): string {
+function shade(hex: string, factor: number, alpha = 1): string {
   const [r, g, b] = hexToRgb(hex);
   return rgbStr(r * factor, g * factor, b * factor, alpha);
 }
 
-/** 2×2 Bayer threshold matrix for classic pixel-art dithering. */
 const BAYER2 = [
   [0, 2],
   [3, 1]
 ];
 
-function ditherPick(x: number, y: number, ratio: number): boolean {
-  const b = (BAYER2[y & 1][x & 1] + 0.5) / 4;
-  return ratio > b;
+function bayer(x: number, y: number, ratio: number): boolean {
+  return ratio > (BAYER2[y & 1][x & 1] + 0.5) / 4;
 }
 
-/** True pixel-aligned check for whether (x, y) lies inside a 2:1 iso diamond. */
 function inDiamond(x: number, y: number, cx: number, topY: number, w: number, h: number): boolean {
   const cy = topY + h / 2;
-  const dx = Math.abs(x - cx) / (w / 2);
-  const dy = Math.abs(y - cy) / (h / 2);
-  return dx + dy <= 1.0;
+  return Math.abs(x - cx) / (w / 2) + Math.abs(y - cy) / (h / 2) <= 1.0;
 }
 
 /**
- * Pixel-by-pixel isometric tile renderer (high-density 1px rasterization).
- * Every pixel is computed individually with mortar lines, micro-grime, wet puddles,
- * specular highlights, and Bayer dithering.
+ * Draw a solid shaded polygon in true 2:1 isometric coordinates.
+ * Helps build non-blocky silhouettes (chairs, lamps, canopies, angled monitors).
  */
+function fillPoly(ctx: CanvasRenderingContext2D, pts: Array<[number, number]>, color: string, outline?: string): void {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  if (outline) {
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+/**
+ * Project a 3D box (gx, gy, gz in tile-pixel units) into the prop's 2D canvas.
+ * origin (0,0,0) maps to (cx, baseY - TILE_H/2).
+ * +X goes down-right (1, 0.5), +Y goes down-left (-1, 0.5), +Z goes straight up (0, -1).
+ */
+function isoProj(cx: number, baseY: number, lx: number, ly: number, lz: number): [number, number] {
+  const oy = baseY - TILE_H / 2;
+  return [
+    Math.round(cx + (lx - ly)),
+    Math.round(oy + (lx + ly) * 0.5 - lz)
+  ];
+}
+
+function drawIsoPrism(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  topHex: string,
+  leftHex: string,
+  rightHex: string,
+  outline = PALETTE.ink
+): void {
+  const p000 = isoProj(cx, baseY, x0, y0, z0);
+  const p100 = isoProj(cx, baseY, x1, y0, z0);
+  const p110 = isoProj(cx, baseY, x1, y1, z0);
+  const p010 = isoProj(cx, baseY, x0, y1, z0);
+
+  const p001 = isoProj(cx, baseY, x0, y0, z1);
+  const p101 = isoProj(cx, baseY, x1, y0, z1);
+  const p111 = isoProj(cx, baseY, x1, y1, z1);
+  const p011 = isoProj(cx, baseY, x0, y1, z1);
+
+  // Left-facing (+Y side)
+  fillPoly(ctx, [p010, p110, p111, p011], leftHex, outline);
+  // Right-facing (+X side)
+  fillPoly(ctx, [p100, p110, p111, p101], rightHex, outline);
+  // Top face (+Z)
+  fillPoly(ctx, [p001, p101, p111, p011], topHex, outline);
+
+  // Keep unused-var linters happy if needed
+  void p000;
+}
+
+/**
+ * Draw a glowing skewed quad mapped onto the RIGHT (+X) or LEFT (+Y) wall plane
+ * so windows, screens, doors, and neon signs actually follow the isometric perspective!
+ */
+function drawIsoDecalLeft(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  x0: number,
+  x1: number,
+  yPlane: number,
+  z0: number,
+  z1: number,
+  color: string,
+  glowAlpha = 0
+): void {
+  const a = isoProj(cx, baseY, x0, yPlane, z0);
+  const b = isoProj(cx, baseY, x1, yPlane, z0);
+  const c = isoProj(cx, baseY, x1, yPlane, z1);
+  const d = isoProj(cx, baseY, x0, yPlane, z1);
+  if (glowAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = glowAlpha;
+    fillPoly(ctx, [[a[0] - 2, a[1] + 2], [b[0] + 2, b[1] + 2], [c[0] + 2, c[1] - 2], [d[0] - 2, d[1] - 2]], color);
+    ctx.restore();
+  }
+  fillPoly(ctx, [a, b, c, d], color);
+}
+
+function drawIsoDecalRight(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  xPlane: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  color: string,
+  glowAlpha = 0
+): void {
+  const a = isoProj(cx, baseY, xPlane, y0, z0);
+  const b = isoProj(cx, baseY, xPlane, y1, z0);
+  const c = isoProj(cx, baseY, xPlane, y1, z1);
+  const d = isoProj(cx, baseY, xPlane, y0, z1);
+  if (glowAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = glowAlpha;
+    fillPoly(ctx, [[a[0] - 2, a[1] + 2], [b[0] + 2, b[1] + 2], [c[0] + 2, c[1] - 2], [d[0] - 2, d[1] - 2]], color);
+    ctx.restore();
+  }
+  fillPoly(ctx, [a, b, c, d], color);
+}
+
 function bakeTile(kind: TileKind): Texture {
   const [canvas, ctx] = createCanvas(TILE_W, TILE_H);
   const cx = TILE_W / 2;
-  const rand = mulberry32(kind.length * 1337 + kind.charCodeAt(0) * 97);
+  const rand = mulberry32(kind.length * 911 + kind.charCodeAt(0) * 53);
 
-  if (kind === 'void') {
-    return toNearestTexture(canvas);
-  }
+  if (kind === 'void') return toNearestTexture(canvas);
 
   for (let y = 0; y < TILE_H; y++) {
     for (let x = 0; x < TILE_W; x++) {
@@ -87,87 +195,62 @@ function bakeTile(kind: TileKind): Texture {
 
       const u = (x - cx) / (TILE_W / 2) + (y - TILE_H / 2) / (TILE_H / 2);
       const v = (y - TILE_H / 2) / (TILE_H / 2) - (x - cx) / (TILE_W / 2);
-      const edgeDist = 1 - (Math.abs(x + 0.5 - cx) / (TILE_W / 2) + Math.abs(y + 0.5 - TILE_H / 2) / (TILE_H / 2));
+      const edge = 1 - (Math.abs(x + 0.5 - cx) / (TILE_W / 2) + Math.abs(y + 0.5 - TILE_H / 2) / (TILE_H / 2));
       const n = rand();
 
       let color: string = PALETTE.aptFloorA;
 
       if (kind === 'floor_apt') {
-        // Brushed modular apartment steel-slate plates with seam bevels
-        const plateEdge = Math.abs(u % 0.5) < 0.06 || Math.abs(v % 0.5) < 0.06;
-        const checker = ((Math.floor(u * 2) + Math.floor(v * 2)) & 1) === 0;
-        const base = checker ? PALETTE.aptFloorA : PALETTE.aptFloorB;
-        if (edgeDist < 0.07) {
-          color = PALETTE.ink;
-        } else if (plateEdge) {
-          color = shadeHex(base, 0.72);
-        } else if (n > 0.92) {
-          color = shadeHex(PALETTE.aptFloorHi, 1.08);
-        } else if (n < 0.08) {
-          color = shadeHex(base, 0.85);
+        // Warm-cool balanced slate floor panels with crisp subtle bevels
+        const seam = Math.abs(u % 1) < 0.05 || Math.abs(v % 1) < 0.05;
+        if (edge < 0.04) {
+          color = shade(PALETTE.aptFloorA, 0.72);
+        } else if (seam) {
+          color = shade(PALETTE.aptFloorA, 0.8);
         } else {
-          // Subtle diagonal sheen
-          const sheen = ditherPick(x, y, 0.25 + (y / TILE_H) * 0.2);
-          color = sheen ? shadeHex(base, 1.07) : base;
-        }
-        // Corner rivets
-        if (edgeDist > 0.12 && edgeDist < 0.18 && (x === 16 || x === 47 || y === 8 || y === 23)) {
-          color = PALETTE.metalLight;
+          const base = bayer(x, y, 0.35) ? PALETTE.aptFloorB : PALETTE.aptFloorA;
+          color = n > 0.94 ? shade(base, 1.1) : n < 0.06 ? shade(base, 0.9) : base;
         }
       } else if (kind === 'floor_apt_rug') {
-        const isBorder = edgeDist < 0.14 && edgeDist >= 0.06;
-        const isOuter = edgeDist < 0.06;
-        const weave = ((x + y) & 1) === 0;
-        if (isOuter) {
-          color = PALETTE.ink;
-        } else if (isBorder) {
-          color = (x + y) % 4 === 0 ? PALETTE.neonYellow : PALETTE.neonPink;
+        const trim = edge < 0.14 && edge >= 0.06;
+        if (edge < 0.05) {
+          color = shade(PALETTE.aptRugA, 0.65);
+        } else if (trim) {
+          color = (x + y) % 6 === 0 ? PALETTE.neonYellow : PALETTE.neonPink;
         } else {
-          const pattern = ((Math.floor(u * 4) + Math.floor(v * 4)) & 1) === 0;
-          const base = pattern ? PALETTE.aptRugA : PALETTE.aptRugB;
-          color = weave ? shadeHex(base, 1.08) : shadeHex(base, 0.9);
-          if (n > 0.94) color = shadeHex(PALETTE.neonPink, 0.75);
+          const weave = ((x + y) & 1) === 0;
+          color = weave ? PALETTE.aptRugB : PALETTE.aptRugA;
+          if (n > 0.92) color = shade(PALETTE.neonPink, 0.78);
         }
       } else if (kind === 'floor_street') {
-        // Gritty wet Night City asphalt with specular neon reflections & micro-cracks
-        const isPuddle =
-          (x - 24) * (x - 24) * 0.35 + (y - 17) * (y - 17) < 42 ||
-          (x - 42) * (x - 42) * 0.4 + (y - 12) * (y - 12) < 20;
-        if (edgeDist < 0.04) {
-          color = shadeHex(PALETTE.asphaltA, 0.75);
-        } else if (isPuddle) {
-          // Wet reflection band
-          const refl = (x + y * 2) % 7 === 0 ? PALETTE.neonCyan : (x + y) % 9 === 0 ? PALETTE.neonPink : PALETTE.asphaltWet;
-          color = n > 0.82 ? shadeHex(refl, 0.65) : shadeHex(PALETTE.asphaltWet, 0.9 + n * 0.25);
-        } else if (n > 0.95) {
-          color = PALETTE.metalMid;
-        } else if (n < 0.14) {
-          color = shadeHex(PALETTE.asphaltA, 0.78);
+        // Dark wet Night City asphalt with clean specular puddle streaks (no noisy polka-dots)
+        const wetBand = Math.abs(y - 14 + Math.sin(x * 0.14) * 2.5) < 3.2;
+        if (edge < 0.03) {
+          color = shade(PALETTE.asphaltA, 0.8);
+        } else if (wetBand) {
+          const streak = (x + y * 2) % 13 === 0 ? PALETTE.neonCyan : (x + y) % 17 === 0 ? PALETTE.neonPink : PALETTE.asphaltWet;
+          color = n > 0.75 ? shade(streak, 0.55) : shade(PALETTE.asphaltWet, 0.95);
         } else {
-          color = ditherPick(x, y, 0.35) ? PALETTE.asphaltB : PALETTE.asphaltA;
+          color = bayer(x, y, 0.28) ? PALETTE.asphaltB : PALETTE.asphaltA;
+          if (n > 0.96) color = shade(PALETTE.asphaltB, 1.18);
+          if (n < 0.05) color = shade(PALETTE.asphaltA, 0.82);
         }
       } else if (kind === 'floor_crosswalk') {
-        const stripe = Math.floor(y / 5) % 2 === 0 && x > 14 && x < 50;
-        if (edgeDist < 0.04) {
-          color = PALETTE.ink;
-        } else if (stripe) {
-          // Worn painted crosswalk stripe
-          color = n < 0.18 ? shadeHex(PALETTE.crosswalk, 0.65) : shadeHex(PALETTE.crosswalk, 0.95);
-        } else {
-          color = n < 0.12 ? PALETTE.asphaltA : PALETTE.asphaltB;
-        }
+        // Clean diagonal-aligned crosswalk bar inside the diamond
+        const bar = Math.abs(u) < 0.55 && Math.abs(v) < 0.85 && Math.floor((v + 1) * 3) % 2 === 0;
+        color = bar ? (n < 0.1 ? shade(PALETTE.crosswalk, 0.78) : PALETTE.crosswalk) : PALETTE.asphaltA;
       } else if (kind === 'floor_sidewalk') {
-        const curb = edgeDist < 0.08;
-        const seam = (x + y) % 16 === 0 || (x - y + 64) % 16 === 0;
-        if (edgeDist < 0.04) {
-          color = PALETTE.ink;
+        const curb = edge < 0.09;
+        const seam = Math.abs(u % 1) < 0.04 || Math.abs(v % 1) < 0.04;
+        if (edge < 0.04) {
+          color = shade(PALETTE.sidewalkA, 0.65);
         } else if (curb) {
-          color = y > TILE_H / 2 ? shadeHex(PALETTE.sidewalkA, 0.72) : shadeHex(PALETTE.sidewalkB, 1.15);
+          color = y > TILE_H / 2 ? shade(PALETTE.sidewalkA, 0.75) : shade(PALETTE.sidewalkB, 1.14);
         } else if (seam) {
-          color = shadeHex(PALETTE.sidewalkA, 0.7);
+          color = shade(PALETTE.sidewalkA, 0.72);
         } else {
-          const base = ditherPick(x, y, 0.48) ? PALETTE.sidewalkB : PALETTE.sidewalkA;
-          color = n > 0.92 ? shadeHex(base, 1.14) : n < 0.08 ? shadeHex(base, 0.86) : base;
+          const base = bayer(x, y, 0.42) ? PALETTE.sidewalkB : PALETTE.sidewalkA;
+          color = n > 0.93 ? shade(base, 1.1) : n < 0.07 ? shade(base, 0.9) : base;
         }
       }
 
@@ -177,126 +260,6 @@ function bakeTile(kind: TileKind): Texture {
   }
 
   return toNearestTexture(canvas);
-}
-
-/**
- * Draws a richly textured pixel-by-pixel isometric box onto a canvas,
- * complete with panel seams, edge bevel highlights, AO shadows, and micro-noise.
- */
-function paintTexturedIsoBox(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  baseY: number,
-  w: number,
-  h: number,
-  heightPx: number,
-  topHex: string,
-  leftHex: string,
-  rightHex: string,
-  seed: number,
-  panelStep = 8
-): void {
-  const rand = mulberry32(seed);
-  const topY = baseY - h - heightPx;
-  const hw = w / 2;
-  const hh = h / 2;
-
-  const minX = Math.floor(cx - hw);
-  const maxX = Math.ceil(cx + hw);
-  const minY = Math.floor(topY);
-  const maxY = Math.ceil(baseY);
-
-  for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      const n = rand();
-
-      // Top face
-      if (inDiamond(x + 0.5, y + 0.5, cx, topY, w, h)) {
-        const edge = 1 - (Math.abs(x + 0.5 - cx) / hw + Math.abs(y + 0.5 - (topY + hh)) / hh);
-        if (edge < 0.05) {
-          ctx.fillStyle = PALETTE.ink;
-        } else if (edge < 0.11) {
-          ctx.fillStyle = shadeHex(topHex, 1.18);
-        } else {
-          const seam = (Math.floor(x + y) % panelStep === 0 || Math.floor(x - y + 200) % panelStep === 0) && n > 0.35;
-          const base = ditherPick(x, y, 0.45) ? shadeHex(topHex, 1.05) : topHex;
-          ctx.fillStyle = seam ? shadeHex(base, 0.82) : n > 0.94 ? shadeHex(base, 1.12) : n < 0.06 ? shadeHex(base, 0.88) : base;
-        }
-        ctx.fillRect(x, y, 1, 1);
-        continue;
-      }
-
-      // Left face
-      if (x >= cx - hw && x < cx) {
-        const t = (x - (cx - hw)) / hw; // 0 at left edge, 1 at center seam
-        const faceTop = topY + hh + t * hh;
-        const faceBot = baseY - hh + t * hh;
-        if (y >= faceTop && y <= faceBot) {
-          const vRatio = (y - faceTop) / Math.max(1, faceBot - faceTop); // 0 top, 1 bottom
-          const isOutline = x === Math.floor(cx - hw) || y >= faceBot - 1;
-          const isPanel = Math.floor(y - faceTop) % panelStep === 0 || Math.floor(x) % panelStep === 0;
-          if (isOutline) {
-            ctx.fillStyle = PALETTE.ink;
-          } else if (vRatio < 0.08) {
-            ctx.fillStyle = shadeHex(leftHex, 1.15);
-          } else if (vRatio > 0.82) {
-            // Ambient occlusion near floor
-            ctx.fillStyle = shadeHex(leftHex, 0.72);
-          } else if (isPanel && n > 0.45) {
-            ctx.fillStyle = shadeHex(leftHex, 0.82);
-          } else {
-            const dither = ditherPick(x, y, 0.35 + vRatio * 0.2);
-            ctx.fillStyle = dither ? shadeHex(leftHex, 0.94) : n > 0.94 ? shadeHex(leftHex, 1.12) : leftHex;
-          }
-          ctx.fillRect(x, y, 1, 1);
-        }
-      }
-
-      // Right face (shadow side)
-      if (x >= cx && x <= cx + hw) {
-        const t = (x - cx) / hw; // 0 at center seam, 1 at right edge
-        const faceTop = topY + h - t * hh;
-        const faceBot = baseY - t * hh;
-        if (y >= faceTop && y <= faceBot) {
-          const vRatio = (y - faceTop) / Math.max(1, faceBot - faceTop);
-          const isOutline = x === Math.ceil(cx + hw) || x === Math.floor(cx) || y >= faceBot - 1;
-          const isPanel = Math.floor(y - faceTop) % panelStep === 0 || Math.floor(x) % panelStep === 0;
-          if (isOutline) {
-            ctx.fillStyle = PALETTE.ink;
-          } else if (vRatio > 0.82) {
-            ctx.fillStyle = shadeHex(rightHex, 0.68);
-          } else if (isPanel && n > 0.4) {
-            ctx.fillStyle = shadeHex(rightHex, 0.8);
-          } else {
-            const dither = ditherPick(x, y, 0.3 + vRatio * 0.25);
-            ctx.fillStyle = dither ? shadeHex(rightHex, 0.9) : rightHex;
-          }
-          ctx.fillRect(x, y, 1, 1);
-        }
-      }
-    }
-  }
-}
-
-function paintGlowRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  color: string
-): void {
-  // Outer soft pixel halo
-  ctx.fillStyle = shadeHex(color, 1, 0.16);
-  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-  ctx.fillStyle = shadeHex(color, 1, 0.32);
-  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-  // Core neon
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
-  // Hot white inner specular
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.fillRect(x + 1, y + 1, Math.max(1, w - 2), 1);
 }
 
 export interface BakedAssets {
@@ -313,216 +276,203 @@ function bakeProp(kind: PropKind): Texture {
   const [canvas, ctx] = createCanvas(w, h);
 
   switch (kind) {
-    case 'wall_apt':
-      paintTexturedIsoBox(ctx, cx, baseY, 64, 32, 48, PALETTE.aptWallTop, PALETTE.aptWallBase, PALETTE.shadow, 101, 10);
-      // Exposed conduit pipes & hazard stripe trim
-      ctx.fillStyle = PALETTE.metalDark;
-      ctx.fillRect(cx - 26, baseY - 56, 2, 34);
-      ctx.fillRect(cx - 22, baseY - 56, 1, 34);
-      for (let i = 0; i < 24; i += 4) {
-        ctx.fillStyle = i % 8 === 0 ? PALETTE.aptWallTrim : PALETTE.ink;
-        ctx.fillRect(cx - 28 + i, baseY - 22, 2, 3);
-      }
-      // Subtle vent grille
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx + 8, baseY - 40, 12, 8);
-      for (let vy = 0; vy < 8; vy += 2) {
-        ctx.fillStyle = PALETTE.metalMid;
-        ctx.fillRect(cx + 9, baseY - 39 + vy, 10, 1);
-      }
+    case 'wall_apt': {
+      // Thin architectural cutaway wall (NOT a thick clunky cube!)
+      drawIsoPrism(ctx, cx, baseY, -16, 16, -16, -8, 0, 50, PALETTE.aptWallTop, PALETTE.aptWallBase, PALETTE.shadow);
+      // Baseboard trim & neon accent line along the inner (+Y) face
+      drawIsoDecalLeft(ctx, cx, baseY, -16, 16, -8, 0, 4, PALETTE.metalDark);
+      drawIsoDecalLeft(ctx, cx, baseY, -16, 16, -8, 4, 6, PALETTE.aptWallTrim, 0.22);
+      // Subtle recessed wall panel
+      drawIsoDecalLeft(ctx, cx, baseY, -12, 12, -8, 12, 42, shade(PALETTE.aptWallBase, 0.88));
       break;
+    }
 
-    case 'wall_window':
-      paintTexturedIsoBox(ctx, cx, baseY, 64, 32, 48, PALETTE.aptWallTop, PALETTE.aptWallBase, PALETTE.shadow, 202, 10);
-      // Deep skyline night window with glowing city silhouettes
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 24, baseY - 49, 22, 26);
-      for (let wy = 0; wy < 22; wy++) {
-        for (let wx = 0; wx < 18; wx++) {
-          const sky = wy < 10 ? '#0d1b3d' : '#1b1442';
-          ctx.fillStyle = sky;
-          ctx.fillRect(cx - 22 + wx, baseY - 47 + wy, 1, 1);
-        }
-      }
-      // Distant megabuilding silhouettes & lit windows
-      ctx.fillStyle = '#0a0e1f';
-      ctx.fillRect(cx - 22, baseY - 39, 6, 14);
-      ctx.fillRect(cx - 15, baseY - 44, 5, 19);
-      ctx.fillRect(cx - 9, baseY - 35, 5, 10);
-      paintGlowRect(ctx, cx - 20, baseY - 36, 2, 1, PALETTE.neonCyan);
-      paintGlowRect(ctx, cx - 13, baseY - 41, 2, 1, PALETTE.neonPink);
-      paintGlowRect(ctx, cx - 13, baseY - 37, 2, 1, PALETTE.neonYellow);
-      // Rain streaks on glass
-      ctx.fillStyle = 'rgba(0, 240, 255, 0.35)';
-      ctx.fillRect(cx - 18, baseY - 44, 1, 5);
-      ctx.fillRect(cx - 10, baseY - 42, 1, 6);
+    case 'wall_window': {
+      drawIsoPrism(ctx, cx, baseY, -16, 16, -16, -8, 0, 50, PALETTE.aptWallTop, PALETTE.aptWallBase, PALETTE.shadow);
+      drawIsoDecalLeft(ctx, cx, baseY, -16, 16, -8, 0, 4, PALETTE.metalDark);
+      drawIsoDecalLeft(ctx, cx, baseY, -16, 16, -8, 4, 6, PALETTE.aptWallTrim, 0.22);
+      // True perspective skyline window inset on the inner wall face
+      drawIsoDecalLeft(ctx, cx, baseY, -12, 12, -8, 12, 42, PALETTE.ink);
+      drawIsoDecalLeft(ctx, cx, baseY, -11, 11, -8, 13, 41, '#10183a');
+      // Distant megabuilding silhouettes following the skewed window
+      drawIsoDecalLeft(ctx, cx, baseY, -10, -4, -8, 13, 28, '#080b18');
+      drawIsoDecalLeft(ctx, cx, baseY, -3, 3, -8, 13, 34, '#090d1f');
+      drawIsoDecalLeft(ctx, cx, baseY, 4, 10, -8, 13, 24, '#080b18');
+      // Glowing skyline lights
+      drawIsoDecalLeft(ctx, cx, baseY, -8, -6, -8, 22, 24, PALETTE.neonCyan, 0.35);
+      drawIsoDecalLeft(ctx, cx, baseY, -1, 1, -8, 28, 30, PALETTE.neonPink, 0.35);
+      drawIsoDecalLeft(ctx, cx, baseY, 6, 8, -8, 19, 21, PALETTE.neonYellow, 0.35);
+      // Window mullion divider
+      drawIsoDecalLeft(ctx, cx, baseY, -0.5, 0.5, -8, 13, 41, PALETTE.metalDark);
       break;
+    }
 
-    case 'wall_street':
-      paintTexturedIsoBox(ctx, cx, baseY, 64, 32, 56, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink, 303, 9);
-      // Shuttered storefront slats
-      for (let sy = 0; sy < 16; sy += 2) {
-        ctx.fillStyle = sy % 4 === 0 ? '#1b2130' : '#262f42';
-        ctx.fillRect(cx - 20, baseY - 28 + sy, 16, 1);
+    case 'wall_street': {
+      // Tall gritty Night City street facade with perspective shutter & neon sign
+      drawIsoPrism(ctx, cx, baseY, -16, 16, -16, -6, 0, 56, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      // Recessed roll-up shutter
+      drawIsoDecalLeft(ctx, cx, baseY, -12, 12, -6, 0, 26, '#141925');
+      for (let z = 3; z < 25; z += 4) {
+        drawIsoDecalLeft(ctx, cx, baseY, -12, 12, -6, z, z + 1, '#263046');
       }
-      // Dual glowing neon wall ads
-      paintGlowRect(ctx, cx - 22, baseY - 50, 18, 5, PALETTE.neonPink);
-      paintGlowRect(ctx, cx + 6, baseY - 42, 14, 4, PALETTE.neonCyan);
-      ctx.fillStyle = PALETTE.neonYellow;
-      ctx.fillRect(cx + 8, baseY - 34, 10, 2);
+      // Overhead perspective neon awning band
+      drawIsoDecalLeft(ctx, cx, baseY, -14, 14, -6, 28, 31, PALETTE.neonPink, 0.3);
+      // Upper glowing signage bar
+      drawIsoDecalLeft(ctx, cx, baseY, -10, 10, -6, 38, 43, PALETTE.neonCyan, 0.28);
+      drawIsoDecalLeft(ctx, cx, baseY, -8, 6, -6, 46, 48, PALETTE.neonYellow, 0.22);
       break;
+    }
 
-    case 'bed':
-      // Base bed frame
-      paintTexturedIsoBox(ctx, cx, baseY, 54, 27, 14, PALETTE.bedSheet, PALETTE.bedFrame, PALETTE.ink, 404, 7);
-      // Rumpled blanket folds
-      for (let i = 0; i < 18; i += 4) {
-        ctx.fillStyle = shadeHex(PALETTE.bedSheet, 0.78);
-        ctx.fillRect(cx - 12 + i, baseY - 28 + (i % 3), 12, 1);
-      }
+    case 'bed': {
+      // Contact shadow
+      fillPoly(ctx, [isoProj(cx, baseY, -14, -14, 0), isoProj(cx, baseY, 15, -14, 0), isoProj(cx, baseY, 15, 15, 0), isoProj(cx, baseY, -14, 15, 0)], 'rgba(0,0,0,0.4)');
+      // Bed frame & headboard
+      drawIsoPrism(ctx, cx, baseY, -13, 13, -14, 14, 0, 5, PALETTE.bedFrame, PALETTE.metalDark, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, -13, 13, -14, -10, 5, 18, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      drawIsoDecalLeft(ctx, cx, baseY, -10, 10, -10, 13, 15, PALETTE.neonYellow, 0.35);
+      // Mattress
+      drawIsoPrism(ctx, cx, baseY, -12, 12, -10, 13, 5, 10, PALETTE.bedPillow, '#94a3b8', '#64748b');
+      // Duvet / crimson blanket pulled halfway
+      drawIsoPrism(ctx, cx, baseY, -12, 12, -2, 13, 5, 12, PALETTE.bedSheet, shade(PALETTE.bedSheet, 0.8), shade(PALETTE.bedSheet, 0.6));
       // Pillows
-      paintTexturedIsoBox(ctx, cx - 10, baseY - 12, 22, 11, 6, PALETTE.bedPillow, PALETTE.metalLight, PALETTE.metalMid, 405, 5);
-      // Glowing cybernetic strip on headboard
-      paintGlowRect(ctx, cx + 5, baseY - 22, 9, 2, PALETTE.neonYellow);
+      drawIsoPrism(ctx, cx, baseY, -10, -1, -9, -3, 10, 13, '#e2e8f0', '#cbd5e1', '#94a3b8');
+      drawIsoPrism(ctx, cx, baseY, 1, 10, -9, -3, 10, 13, '#e2e8f0', '#cbd5e1', '#94a3b8');
       break;
+    }
 
-    case 'terminal':
-      paintTexturedIsoBox(ctx, cx, baseY, 44, 22, 18, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink, 505, 6);
-      // Keyboard deck
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 12, baseY - 26, 20, 5);
-      for (let kx = 0; kx < 18; kx += 2) {
-        ctx.fillStyle = kx % 4 === 0 ? PALETTE.neonCyan : PALETTE.metalLight;
-        ctx.fillRect(cx - 11 + kx, baseY - 25, 1, 1);
-        ctx.fillRect(cx - 10 + kx, baseY - 23, 1, 1);
-      }
-      // Monitor housing & glowing code screen
-      paintTexturedIsoBox(ctx, cx, baseY - 18, 28, 14, 18, PALETTE.metalLight, PALETTE.metalDark, PALETTE.ink, 506, 5);
-      paintGlowRect(ctx, cx - 11, baseY - 38, 14, 11, PALETTE.neonCyan);
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 10, baseY - 37, 12, 9);
-      ctx.fillStyle = PALETTE.neonGreen;
-      ctx.fillRect(cx - 9, baseY - 35, 7, 1);
-      ctx.fillRect(cx - 9, baseY - 33, 9, 1);
-      ctx.fillRect(cx - 9, baseY - 31, 4, 1);
-      ctx.fillStyle = PALETTE.neonPink;
-      ctx.fillRect(cx - 9, baseY - 29, 6, 1);
+    case 'terminal': {
+      // Desk legs + tabletop
+      drawIsoPrism(ctx, cx, baseY, -13, -9, -10, 10, 0, 14, PALETTE.metalDark, PALETTE.ink, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, 9, 13, -10, 10, 0, 14, PALETTE.metalDark, PALETTE.ink, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, -14, 14, -11, 11, 13, 16, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      // Glowing cyan cyberdeck monitor angled in perspective
+      drawIsoPrism(ctx, cx, baseY, -2, 2, -6, -2, 16, 20, PALETTE.metalDark, PALETTE.ink, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, -11, 11, -8, -4, 20, 34, PALETTE.metalLight, PALETTE.metalMid, PALETTE.metalDark);
+      drawIsoDecalLeft(ctx, cx, baseY, -9, 9, -4, 22, 32, PALETTE.ink);
+      drawIsoDecalLeft(ctx, cx, baseY, -8, 8, -4, 23, 31, '#052b36');
+      drawIsoDecalLeft(ctx, cx, baseY, -7, 3, -4, 28, 29, PALETTE.neonCyan, 0.3);
+      drawIsoDecalLeft(ctx, cx, baseY, -7, 6, -4, 25, 26, PALETTE.neonGreen, 0.25);
+      // Glowing keyboard pad on desk
+      drawIsoDecalLeft(ctx, cx, baseY, -6, 6, 4, 16, 17, PALETTE.neonPink, 0.3);
       break;
+    }
 
-    case 'fridge':
-      paintTexturedIsoBox(ctx, cx, baseY, 36, 18, 40, PALETTE.metalLight, PALETTE.metalMid, PALETTE.metalDark, 606, 7);
-      // Door seam & glowing coolant strip
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 14, baseY - 30, 14, 1);
-      paintGlowRect(ctx, cx - 11, baseY - 42, 3, 18, PALETTE.neonCyan);
-      ctx.fillStyle = PALETTE.neonAmber;
-      ctx.fillRect(cx + 4, baseY - 40, 4, 2);
+    case 'fridge': {
+      drawIsoPrism(ctx, cx, baseY, -10, 10, -9, 9, 0, 36, PALETTE.metalLight, PALETTE.metalMid, PALETTE.metalDark);
+      // Upper freezer seam + handle + coolant neon strip
+      drawIsoDecalLeft(ctx, cx, baseY, -10, 10, 9, 23, 24, PALETTE.ink);
+      drawIsoDecalLeft(ctx, cx, baseY, -7, -5, 9, 6, 32, PALETTE.neonCyan, 0.35);
+      drawIsoDecalLeft(ctx, cx, baseY, 5, 7, 9, 28, 30, PALETTE.neonAmber, 0.3);
       break;
+    }
 
     case 'door_to_street':
     case 'door_to_apt': {
       const glow = kind === 'door_to_street' ? PALETTE.neonYellow : PALETTE.neonCyan;
-      paintTexturedIsoBox(ctx, cx, baseY, 46, 23, 44, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink, 707, 8);
-      paintGlowRect(ctx, cx - 14, baseY - 52, 2, 34, glow);
-      paintGlowRect(ctx, cx + 12, baseY - 52, 2, 34, glow);
-      paintGlowRect(ctx, cx - 14, baseY - 52, 28, 2, glow);
-      // Security keypad
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx + 15, baseY - 34, 4, 6);
-      ctx.fillStyle = PALETTE.neonGreen;
-      ctx.fillRect(cx + 16, baseY - 33, 2, 2);
+      // Sleek recessed doorframe (NOT a chunky floating box!)
+      drawIsoPrism(ctx, cx, baseY, -14, 14, -4, 4, 0, 44, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      // Dark open doorway recess
+      drawIsoDecalLeft(ctx, cx, baseY, -9, 9, 4, 0, 37, '#060914');
+      // Perspective glowing frame trim
+      drawIsoDecalLeft(ctx, cx, baseY, -11, -9, 4, 0, 39, glow, 0.4);
+      drawIsoDecalLeft(ctx, cx, baseY, 9, 11, 4, 0, 39, glow, 0.4);
+      drawIsoDecalLeft(ctx, cx, baseY, -11, 11, 4, 37, 39, glow, 0.4);
+      // Keypad
+      drawIsoDecalLeft(ctx, cx, baseY, 11, 13, 4, 18, 22, PALETTE.neonGreen, 0.35);
       break;
     }
 
-    case 'ramen_stall':
-      // Wooden counter
-      paintTexturedIsoBox(ctx, cx, baseY, 58, 29, 20, PALETTE.woodWarm, PALETTE.metalDark, PALETTE.ink, 808, 6);
-      // Striped neon canopy
-      paintTexturedIsoBox(ctx, cx, baseY - 34, 60, 30, 10, PALETTE.neonPink, PALETTE.aptRugA, PALETTE.ink, 809, 8);
-      // Support poles
-      ctx.fillStyle = PALETTE.metalMid;
-      ctx.fillRect(cx - 24, baseY - 42, 2, 22);
-      ctx.fillRect(cx + 22, baseY - 42, 2, 22);
-      // Glowing paper lanterns
-      paintGlowRect(ctx, cx - 19, baseY - 36, 5, 7, PALETTE.neonAmber);
-      paintGlowRect(ctx, cx + 13, baseY - 36, 5, 7, PALETTE.neonAmber);
+    case 'ramen_stall': {
+      // Base wooden counter
+      drawIsoPrism(ctx, cx, baseY, -15, 15, -10, 10, 0, 16, PALETTE.woodWarm, shade(PALETTE.woodWarm, 0.78), shade(PALETTE.woodWarm, 0.55));
+      // Counter front neon strip
+      drawIsoDecalLeft(ctx, cx, baseY, -14, 14, 10, 11, 13, PALETTE.neonAmber, 0.3);
+      // Corner support poles
+      drawIsoPrism(ctx, cx, baseY, -14, -12, -9, -7, 16, 38, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, 12, 14, -9, -7, 16, 38, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      // Neon-lit awning canopy
+      drawIsoPrism(ctx, cx, baseY, -16, 16, -11, 12, 36, 42, PALETTE.neonPink, shade(PALETTE.neonPink, 0.7), PALETTE.aptRugA);
+      // Glowing paper lanterns hanging under canopy
+      drawIsoDecalLeft(ctx, cx, baseY, -10, -7, 12, 29, 35, PALETTE.neonAmber, 0.4);
+      drawIsoDecalLeft(ctx, cx, baseY, 7, 10, 12, 29, 35, PALETTE.neonAmber, 0.4);
       // Steaming ramen bowls on counter
-      ctx.fillStyle = PALETTE.crosswalk;
-      ctx.fillRect(cx - 6, baseY - 26, 8, 3);
-      ctx.fillStyle = PALETTE.neonYellow;
-      ctx.fillRect(cx - 5, baseY - 27, 6, 1);
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.fillRect(cx - 3, baseY - 30, 1, 2);
-      ctx.fillRect(cx - 1, baseY - 32, 1, 2);
+      drawIsoPrism(ctx, cx, baseY, -4, 4, 2, 8, 16, 19, PALETTE.crosswalk, '#94a3b8', '#64748b');
+      drawIsoDecalLeft(ctx, cx, baseY, -2, 2, 8, 18, 19, PALETTE.neonYellow, 0.25);
+      // Two tiny stools out front
+      drawIsoPrism(ctx, cx, baseY, -10, -6, 12, 15, 0, 7, PALETTE.metalLight, PALETTE.metalDark, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, 6, 10, 12, 15, 0, 7, PALETTE.metalLight, PALETTE.metalDark, PALETTE.ink);
       break;
+    }
 
-    case 'vending':
-      paintTexturedIsoBox(ctx, cx, baseY, 40, 20, 42, PALETTE.metalLight, PALETTE.metalDark, PALETTE.ink, 909, 7);
-      // Lit product display window
-      paintGlowRect(ctx, cx - 13, baseY - 48, 14, 24, PALETTE.neonCyan);
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 12, baseY - 47, 12, 22);
-      // Tiny colorful drink cans inside
-      const canColors = [PALETTE.neonPink, PALETTE.neonYellow, PALETTE.neonGreen, PALETTE.neonCyan];
-      for (let row = 0; row < 4; row++) {
-        for (let col = 0; col < 4; col++) {
-          ctx.fillStyle = canColors[(row + col) % canColors.length];
-          ctx.fillRect(cx - 11 + col * 3, baseY - 45 + row * 5, 2, 3);
+    case 'vending': {
+      drawIsoPrism(ctx, cx, baseY, -11, 11, -9, 9, 0, 38, PALETTE.metalLight, PALETTE.metalMid, PALETTE.metalDark);
+      // Perspective product display window
+      drawIsoDecalLeft(ctx, cx, baseY, -8, 8, 9, 14, 33, PALETTE.ink);
+      drawIsoDecalLeft(ctx, cx, baseY, -7, 7, 9, 15, 32, '#072235', 0.25);
+      // Rows of glowing drink cans
+      const cols = [PALETTE.neonPink, PALETTE.neonYellow, PALETTE.neonCyan, PALETTE.neonGreen];
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+          drawIsoDecalLeft(
+            ctx,
+            cx,
+            baseY,
+            -6 + col * 4.5,
+            -3 + col * 4.5,
+            9,
+            17 + row * 5,
+            20 + row * 5,
+            cols[(row + col) % cols.length],
+            0.2
+          );
         }
       }
       // Dispense slot
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 12, baseY - 20, 12, 6);
+      drawIsoDecalLeft(ctx, cx, baseY, -7, 7, 9, 4, 9, PALETTE.ink);
       break;
+    }
 
-    case 'streetlamp':
-      // Base plinth
-      paintTexturedIsoBox(ctx, cx, baseY, 16, 8, 6, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink, 950, 4);
-      // Steel pole
+    case 'streetlamp': {
+      drawIsoPrism(ctx, cx, baseY, -4, 4, -4, 4, 0, 5, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
       ctx.fillStyle = PALETTE.metalDark;
-      ctx.fillRect(cx - 2, baseY - 70, 4, 60);
+      ctx.fillRect(cx - 2, baseY - 72, 4, 58);
       ctx.fillStyle = PALETTE.metalLight;
-      ctx.fillRect(cx - 1, baseY - 70, 1, 60);
-      // Arm & glowing sodium/neon lamp head
+      ctx.fillRect(cx - 1, baseY - 72, 1, 58);
       ctx.fillStyle = PALETTE.metalMid;
-      ctx.fillRect(cx - 2, baseY - 70, 17, 4);
-      paintGlowRect(ctx, cx + 8, baseY - 66, 7, 4, PALETTE.neonYellow);
-      // Faint light cone
+      ctx.fillRect(cx - 2, baseY - 72, 16, 3);
+      // Soft glowing lamp head + light cone
+      ctx.fillStyle = 'rgba(252, 238, 10, 0.28)';
+      ctx.fillRect(cx + 6, baseY - 71, 10, 7);
+      ctx.fillStyle = PALETTE.neonYellow;
+      ctx.fillRect(cx + 8, baseY - 69, 6, 3);
       ctx.fillStyle = 'rgba(252, 238, 10, 0.08)';
-      ctx.beginPath();
-      ctx.moveTo(cx + 8, baseY - 62);
-      ctx.lineTo(cx + 15, baseY - 62);
-      ctx.lineTo(cx + 26, baseY - 8);
-      ctx.lineTo(cx - 4, baseY - 8);
-      ctx.closePath();
-      ctx.fill();
+      fillPoly(ctx, [[cx + 8, baseY - 66], [cx + 14, baseY - 66], [cx + 28, baseY - 12], [cx - 6, baseY - 12]], 'rgba(252,238,10,0.08)');
       break;
+    }
 
-    case 'holo_sign':
-      paintTexturedIsoBox(ctx, cx, baseY, 16, 8, 8, PALETTE.metalDark, PALETTE.ink, PALETTE.ink, 960, 4);
+    case 'holo_sign': {
+      drawIsoPrism(ctx, cx, baseY, -5, 5, -5, 5, 0, 6, PALETTE.metalDark, PALETTE.ink, PALETTE.ink);
       ctx.fillStyle = PALETTE.metalMid;
-      ctx.fillRect(cx - 2, baseY - 48, 4, 38);
-      // Translucent holographic billboard with scanlines
-      paintGlowRect(ctx, cx - 20, baseY - 70, 40, 24, PALETTE.neonPink);
-      for (let sy = 0; sy < 24; sy += 2) {
-        ctx.fillStyle = 'rgba(7, 8, 15, 0.32)';
-        ctx.fillRect(cx - 20, baseY - 70 + sy, 40, 1);
+      ctx.fillRect(cx - 2, baseY - 46, 4, 34);
+      // Floating glowing hologram billboard
+      ctx.fillStyle = 'rgba(255, 0, 127, 0.22)';
+      ctx.fillRect(cx - 20, baseY - 72, 40, 26);
+      ctx.fillStyle = PALETTE.neonPink;
+      ctx.fillRect(cx - 18, baseY - 70, 36, 22);
+      for (let sy = 0; sy < 22; sy += 2) {
+        ctx.fillStyle = 'rgba(7, 8, 15, 0.36)';
+        ctx.fillRect(cx - 18, baseY - 70 + sy, 36, 1);
       }
       ctx.fillStyle = PALETTE.neonCyan;
-      ctx.fillRect(cx - 16, baseY - 64, 32, 3);
-      ctx.fillRect(cx - 12, baseY - 56, 24, 3);
-      ctx.fillStyle = PALETTE.neonYellow;
-      ctx.fillRect(cx - 8, baseY - 50, 16, 2);
+      ctx.fillRect(cx - 14, baseY - 64, 28, 3);
+      ctx.fillRect(cx - 10, baseY - 56, 20, 3);
       break;
+    }
   }
 
   return toNearestTexture(canvas);
 }
 
-/**
- * Higher-density 32×48 cyberpunk character sprite with rim lighting,
- * jacket collar, cybernetic seam lines, shaded hair, and animated stride.
- */
 function bakePlayerFrame(stepOffset: number): Texture {
   const w = 32;
   const h = 48;
@@ -535,7 +485,7 @@ function bakePlayerFrame(stepOffset: number): Texture {
       const dx = (sx - 8.5) / 8.5;
       const dy = (sy - 2.5) / 2.5;
       if (dx * dx + dy * dy <= 1) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
         ctx.fillRect(cx - 9 + sx, 40 + sy, 1, 1);
       }
     }
@@ -556,36 +506,33 @@ function bakePlayerFrame(stepOffset: number): Texture {
   ctx.fillStyle = PALETTE.pants;
   ctx.fillRect(cx - 6, 26, 5, 11);
   ctx.fillRect(cx + 1, 26, 5, 11);
-  ctx.fillStyle = shadeHex(PALETTE.pants, 1.35);
+  ctx.fillStyle = shade(PALETTE.pants, 1.35);
   ctx.fillRect(cx - 5, 27, 2, 8);
   ctx.fillRect(cx + 2, 27, 2, 8);
 
-  // High-collar Cyberpunk 2077 Samurai-style yellow jacket
+  // High-collar Cyberpunk yellow jacket
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(cx - 9, 13, 18, 15);
   ctx.fillStyle = PALETTE.jacket;
   ctx.fillRect(cx - 8, 14, 16, 13);
-  // Shaded lower torso & arms
   ctx.fillStyle = PALETTE.jacketShade;
   ctx.fillRect(cx - 8, 22, 16, 5);
   ctx.fillRect(cx - 8, 16, 2, 9);
   ctx.fillRect(cx + 6, 16, 2, 9);
-  // Glowing cyan collar & chest stripe
   ctx.fillStyle = PALETTE.neonCyan;
   ctx.fillRect(cx - 4, 14, 8, 2);
   ctx.fillRect(cx - 2, 17, 4, 8);
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(cx - 1, 17, 2, 8);
-  // Rim highlight
   ctx.fillStyle = '#ffffa8';
   ctx.fillRect(cx - 8, 14, 16, 1);
 
-  // Head & shaded skin
+  // Head & skin shading
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(cx - 6, 5, 12, 10);
   ctx.fillStyle = PALETTE.skin;
   ctx.fillRect(cx - 5, 6, 10, 8);
-  ctx.fillStyle = shadeHex(PALETTE.skin, 0.85);
+  ctx.fillStyle = shade(PALETTE.skin, 0.85);
   ctx.fillRect(cx + 2, 6, 3, 8);
 
   // Layered neon cyan hair
@@ -595,7 +542,7 @@ function bakePlayerFrame(stepOffset: number): Texture {
   ctx.fillStyle = '#a0fbff';
   ctx.fillRect(cx - 5, 3, 6, 2);
 
-  // Glowing pink cyber-visor
+  // Glowing cyber-visor
   ctx.fillStyle = PALETTE.neonPink;
   ctx.fillRect(cx - 4, 9, 8, 2);
   ctx.fillStyle = '#ffffff';
