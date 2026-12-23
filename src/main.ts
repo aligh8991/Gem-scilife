@@ -15,6 +15,18 @@ function ensurePortraitPill(): void {
   document.body.appendChild(pill);
 }
 
+async function toggleFullscreen(): Promise<void> {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch {
+    // Fullscreen may be blocked by embedded webviews; ignore safely.
+  }
+}
+
 async function bootstrap(): Promise<void> {
   const canvasMount = document.getElementById('game-canvas')!;
   const uiRoot = document.getElementById('ui-root')!;
@@ -59,64 +71,41 @@ async function bootstrap(): Promise<void> {
   });
 
   const controls = document.createElement('div');
-  Object.assign(controls.style, {
-    position: 'fixed',
-    top: 'max(14px, env(safe-area-inset-top))',
-    right: 'max(14px, env(safe-area-inset-right))',
-    display: 'flex',
-    gap: '6px',
-    alignItems: 'center',
-    zIndex: '45'
-  });
+  controls.className = 'sv-topbar-actions';
 
   zoomBadge = document.createElement('div');
+  zoomBadge.className = 'sv-badge';
   zoomBadge.textContent = '100%';
-  Object.assign(zoomBadge.style, {
-    background: 'rgba(14, 14, 28, 0.9)',
-    color: '#eef4ff',
-    border: '1px solid #3d4a73',
-    borderRadius: '6px',
-    padding: '6px 8px',
-    fontSize: '10px',
-    fontWeight: '700'
-  });
 
   const customizeBtn = document.createElement('button');
   customizeBtn.type = 'button';
+  customizeBtn.className = 'sv-btn';
   customizeBtn.textContent = 'CUSTOMIZE';
-  Object.assign(customizeBtn.style, {
-    background: 'rgba(14, 14, 28, 0.94)',
-    color: '#29f0ff',
-    border: '1px solid #29f0ff',
-    borderRadius: '6px',
-    padding: '6px 10px',
-    fontSize: '11px',
-    fontWeight: '700',
-    letterSpacing: '0.6px',
-    cursor: 'pointer'
-  });
   customizeBtn.addEventListener('click', () => drawer?.toggle());
 
   const muteBtn = document.createElement('button');
   muteBtn.type = 'button';
+  muteBtn.className = 'sv-btn sv-btn--gold';
   muteBtn.textContent = 'SFX: ON';
-  Object.assign(muteBtn.style, {
-    background: 'rgba(14, 14, 28, 0.94)',
-    color: '#f7df38',
-    border: '1px solid #f7df38',
-    borderRadius: '6px',
-    padding: '6px 10px',
-    fontSize: '11px',
-    fontWeight: '700',
-    letterSpacing: '0.6px',
-    cursor: 'pointer'
-  });
   muteBtn.addEventListener('click', () => {
     const muted = engine.toggleMute();
     muteBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
   });
 
-  controls.append(zoomBadge, customizeBtn, muteBtn);
+  const fsBtn = document.createElement('button');
+  fsBtn.type = 'button';
+  fsBtn.className = 'sv-btn sv-btn--pink';
+  fsBtn.textContent = 'FULLSCREEN';
+  const syncFsLabel = () => {
+    fsBtn.textContent = document.fullscreenElement ? 'EXIT FS' : 'FULLSCREEN';
+  };
+  fsBtn.addEventListener('click', async () => {
+    await toggleFullscreen();
+    syncFsLabel();
+  });
+  document.addEventListener('fullscreenchange', syncFsLabel);
+
+  controls.append(zoomBadge, customizeBtn, muteBtn, fsBtn);
   uiRoot.appendChild(controls);
 
   ensurePortraitPill();
