@@ -1,8 +1,10 @@
-export type ZoneId = 'apartment' | 'street';
+export type ZoneId = 'apartment' | 'lounge' | 'lab' | 'street';
 
 export type TileKind =
   | 'floor_apt'
   | 'floor_apt_rug'
+  | 'floor_lounge'
+  | 'floor_lab'
   | 'floor_street'
   | 'floor_crosswalk'
   | 'floor_sidewalk'
@@ -18,13 +20,40 @@ export type PropKind =
   | 'bed'
   | 'terminal'
   | 'fridge'
+  | 'holo_table'
+  | 'cryo_pod'
+  | 'couch'
   | 'door_to_street'
   | 'door_to_apt'
+  | 'door_to_lounge'
+  | 'door_to_lab'
   | 'ramen_stall'
   | 'vending'
   | 'streetlamp'
   | 'holo_sign'
   | 'wall_street';
+
+export type PlaceableFurnitureKind = 'bed' | 'terminal' | 'fridge' | 'holo_table' | 'cryo_pod' | 'couch';
+
+export type ItemId = 'synth_coffee' | 'ramen_bowl' | 'cyber_shard' | 'holo_couch_kit' | 'cryo_kit';
+
+export interface InventorySlot {
+  itemId: ItemId;
+  name: string;
+  count: number;
+  energyRestore: number;
+  creditValue: number;
+  placeableFurniture?: PlaceableFurnitureKind;
+}
+
+export interface PlacedFurnitureItem {
+  id: string;
+  zoneId: 'apartment' | 'lounge' | 'lab';
+  x: number;
+  y: number;
+  prop: PlaceableFurnitureKind;
+  interactable?: InteractableDef;
+}
 
 export type CarKind = 'car_taxi' | 'car_cyber' | 'car_van';
 
@@ -87,6 +116,31 @@ export interface ZoneData {
   decals: DecalPlacement[];
 }
 
+export interface QuestObjective {
+  id: string;
+  title: string;
+  rewardCredits: number;
+  completed: boolean;
+}
+
+export interface SaveSnapshot {
+  version: number;
+  savedAt: string;
+  zoneId: ZoneId;
+  playerPos: { x: number; y: number };
+  energy: number;
+  maxEnergy: number;
+  credits: number;
+  day: number;
+  timeMinutes: number;
+  apartmentThemeId: string;
+  customization: CharacterCustomization;
+  completedQuestIds: string[];
+  gigsCompleted: number;
+  inventory: InventorySlot[];
+  placedFurniture: PlacedFurnitureItem[];
+}
+
 export interface GameState {
   zoneId: ZoneId;
   energy: number;
@@ -97,7 +151,15 @@ export interface GameState {
   activePrompt: InteractableDef | null;
   toast: string | null;
   customization: CharacterCustomization;
+  apartmentThemeId: string;
   zoom: number;
+  quests: QuestObjective[];
+  gigsCompleted: number;
+  lastSavedLabel: string | null;
+  inventory: InventorySlot[];
+  selectedSlotIndex: number;
+  buildMode: boolean;
+  pendingFurniture: PlaceableFurnitureKind | null;
 }
 
 export interface GridPoint {
