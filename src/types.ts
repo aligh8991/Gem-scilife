@@ -10,6 +10,8 @@ export type TileKind =
 
 export type PropKind =
   | 'wall_apt'
+  | 'wall_apt_left'
+  | 'wall_apt_corner'
   | 'wall_window'
   | 'bed'
   | 'terminal'
