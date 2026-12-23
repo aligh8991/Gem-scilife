@@ -1,5 +1,7 @@
-export const TILE_W = 64;
-export const TILE_H = 32;
-export const PLAYER_SPEED = 3.6; // grid tiles per second
-export const MINUTES_PER_SECOND = 1.5; // dynamic day/night clock speed
-export const INTERACT_RADIUS = 1.55; // grid distance to trigger prompt
+export const TILE_SIZE = 32;
+export const TILE_W = TILE_SIZE;
+export const TILE_H = TILE_SIZE;
+
+export const PLAYER_SPEED = 4.2;
+export const INTERACT_RADIUS = 1.45;
+export const MINUTES_PER_SECOND = 1.0;
