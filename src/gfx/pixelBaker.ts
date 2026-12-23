@@ -1,4 +1,5 @@
 import { Texture } from 'pixi.js';
+import type { ApartmentTheme } from '../config/customization';
 import type { CharacterCustomization, DecalKind, PropKind, TileKind } from '../types';
 import { bakePlayerSpriteSet, type FacingDir } from './characterBaker';
 import { bakeDecalStamp, bakePropStamp } from './propBaker';
@@ -15,7 +16,7 @@ export interface BakedAssets {
   dispose: () => void;
 }
 
-export function bakeAllAssets(): BakedAssets {
+export function bakeAllAssets(theme?: ApartmentTheme): BakedAssets {
   const tileKinds: TileKind[] = [
     'floor_apt',
     'floor_apt_rug',
@@ -52,12 +53,20 @@ export function bakeAllAssets(): BakedAssets {
   ];
 
   const tiles = {} as Record<TileKind, Texture>;
-  for (const k of tileKinds) tiles[k] = bakeTileStamp(k);
+  for (const k of tileKinds) {
+    tiles[k] = bakeTileStamp(k, {
+      floorColor: theme?.floorColor,
+      rugColor: theme?.rugColor
+    });
+  }
 
   const props = {} as Record<PropKind, Texture>;
   const emissives: Partial<Record<PropKind, Texture>> = {};
   for (const k of propKinds) {
-    const baked = bakePropStamp(k);
+    const baked = bakePropStamp(k, {
+      wallColor: theme?.wallColor,
+      trimColor: theme?.trimColor
+    });
     props[k] = baked.tex;
     if (baked.emissive) emissives[k] = baked.emissive;
   }
