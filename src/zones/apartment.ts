@@ -19,13 +19,19 @@ export function createApartmentZone(): ZoneData {
     cells.push(row);
   }
 
-  // Clean cutaway back walls with twin Night City skyline windows
-  for (let x = 0; x < width; x++) {
+  // Seamless L-corner join
+  cells[0][0].prop = 'wall_apt_corner';
+  cells[0][0].solid = true;
+
+  // Continuous back-right wall with twin Night City skyline windows
+  for (let x = 1; x < width; x++) {
     cells[0][x].prop = x === 3 || x === 4 ? 'wall_window' : 'wall_apt';
     cells[0][x].solid = true;
   }
+
+  // Continuous back-left wall (oriented along Y — no more picket-fence gaps!)
   for (let y = 1; y < height; y++) {
-    cells[y][0].prop = 'wall_apt';
+    cells[y][0].prop = 'wall_apt_left';
     cells[y][0].solid = true;
   }
 
