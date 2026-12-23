@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, Sprite } from 'pixi.js';
 import { INTERACT_RADIUS, MINUTES_PER_SECOND, PLAYER_SPEED, TILE_H } from '../config/constants';
-import { bakeAllAssets, type BakedAssets } from '../gfx/pixelBaker';
+import { bakeAllAssets, type BakedAssets, type FacingDir } from '../gfx/pixelBaker';
 import type { GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
 import { createApartmentZone } from '../zones/apartment';
 import { createStreetZone } from '../zones/street';
@@ -14,12 +14,14 @@ export class NeonGameEngine {
   private worldContainer = new Container();
   private floorLayer = new Container();
   private entityLayer = new Container();
+  private emissiveLayer = new Container();
   private nightOverlay = new Graphics();
 
   private zones: Record<ZoneId, ZoneData>;
   private currentZone: ZoneData;
   private playerSprite!: Sprite;
-  private playerPos: GridPoint = { x: 3, y: 3 };
+  private playerPos: GridPoint = { x: 3, y: 4 };
+  private facing: FacingDir = 'se';
   private path: GridPoint[] = [];
   private joystickVec = { x: 0, y: 0 };
   private animTime = 0;
@@ -43,7 +45,7 @@ export class NeonGameEngine {
       maxEnergy: 100,
       credits: 200,
       day: 1,
-      timeMinutes: 20 * 60 + 30, // start at scenic neon night
+      timeMinutes: 20 * 60 + 30,
       activePrompt: null,
       toast: null
     };
@@ -52,7 +54,7 @@ export class NeonGameEngine {
   async init(mount: HTMLElement): Promise<void> {
     this.app = new Application();
     await this.app.init({
-      background: '#07080f',
+      background: '#070811',
       resizeTo: mount,
       antialias: false,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -63,12 +65,15 @@ export class NeonGameEngine {
     this.assets = bakeAllAssets();
 
     this.entityLayer.sortableChildren = true;
+    this.emissiveLayer.blendMode = 'add';
+
     this.worldContainer.addChild(this.floorLayer);
     this.worldContainer.addChild(this.entityLayer);
+    this.worldContainer.addChild(this.emissiveLayer);
+
     this.app.stage.addChild(this.worldContainer);
     this.app.stage.addChild(this.nightOverlay);
 
-    // Tap-to-move / Tap-to-interact
     this.app.stage.eventMode = 'static';
     this.app.stage.hitArea = this.app.screen;
     this.app.stage.on('pointerdown', (e) => {
@@ -162,6 +167,7 @@ export class NeonGameEngine {
 
     this.floorLayer.removeChildren();
     this.entityLayer.removeChildren();
+    this.emissiveLayer.removeChildren();
 
     for (let y = 0; y < this.currentZone.height; y++) {
       for (let x = 0; x < this.currentZone.width; x++) {
@@ -179,11 +185,19 @@ export class NeonGameEngine {
           propSprite.position.set(iso.x, iso.y + TILE_H);
           propSprite.zIndex = x + y + 0.2;
           this.entityLayer.addChild(propSprite);
+
+          const emTex = this.assets.emissives[cell.prop];
+          if (emTex) {
+            const emSprite = new Sprite(emTex);
+            emSprite.anchor.set(0.5, 1);
+            emSprite.position.set(iso.x, iso.y + TILE_H);
+            this.emissiveLayer.addChild(emSprite);
+          }
         }
       }
     }
 
-    this.playerSprite = new Sprite(this.assets.playerFrames[0]);
+    this.playerSprite = new Sprite(this.assets.playerFrames[this.facing][0]);
     this.playerSprite.anchor.set(0.5, 0.9);
     this.entityLayer.addChild(this.playerSprite);
     this.syncPlayerSprite();
@@ -198,23 +212,32 @@ export class NeonGameEngine {
     return !this.currentZone.cells[gy][gx].solid;
   }
 
+  private updateFacing(dx: number, dy: number): void {
+    if (Math.hypot(dx, dy) < 0.01) return;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      this.facing = dx >= 0 ? 'se' : 'nw';
+    } else {
+      this.facing = dy >= 0 ? 'sw' : 'ne';
+    }
+  }
+
   private update(dt: number): void {
     this.advanceTime(dt * MINUTES_PER_SECOND);
 
     let moving = false;
     const jMag = Math.hypot(this.joystickVec.x, this.joystickVec.y);
     if (jMag > 0.12) {
-      // Map screen joystick axes to true isometric axes
       const sx = this.joystickVec.x;
       const sy = this.joystickVec.y;
       const isoDx = sx + sy;
       const isoDy = sy - sx;
       const len = Math.hypot(isoDx, isoDy) || 1;
-      const nx = this.playerPos.x + (isoDx / len) * PLAYER_SPEED * dt;
-      const ny = this.playerPos.y + (isoDy / len) * PLAYER_SPEED * dt;
+      const stepX = (isoDx / len) * PLAYER_SPEED * dt;
+      const stepY = (isoDy / len) * PLAYER_SPEED * dt;
 
-      if (this.canStand(nx, this.playerPos.y)) this.playerPos.x = nx;
-      if (this.canStand(this.playerPos.x, ny)) this.playerPos.y = ny;
+      if (this.canStand(this.playerPos.x + stepX, this.playerPos.y)) this.playerPos.x += stepX;
+      if (this.canStand(this.playerPos.x, this.playerPos.y + stepY)) this.playerPos.y += stepY;
+      this.updateFacing(isoDx, isoDy);
       moving = true;
     } else if (this.path.length > 0) {
       const target = this.path[0];
@@ -229,15 +252,17 @@ export class NeonGameEngine {
         this.playerPos.x += (dx / dist) * PLAYER_SPEED * dt;
         this.playerPos.y += (dy / dist) * PLAYER_SPEED * dt;
       }
+      this.updateFacing(dx, dy);
       moving = true;
     }
 
+    const frames = this.assets.playerFrames[this.facing];
     if (moving) {
       this.animTime += dt * 8;
       const frameIdx = Math.floor(this.animTime) % 2 === 0 ? 1 : 2;
-      this.playerSprite.texture = this.assets.playerFrames[frameIdx];
+      this.playerSprite.texture = frames[frameIdx];
     } else {
-      this.playerSprite.texture = this.assets.playerFrames[0];
+      this.playerSprite.texture = frames[0];
     }
 
     this.syncPlayerSprite();
@@ -252,7 +277,7 @@ export class NeonGameEngine {
 
   private syncPlayerSprite(): void {
     const iso = gridToIso(this.playerPos.x, this.playerPos.y);
-    this.playerSprite.position.set(iso.x, iso.y + TILE_H / 2);
+    this.playerSprite.position.set(Math.round(iso.x), Math.round(iso.y + TILE_H / 2));
     this.playerSprite.zIndex = this.playerPos.x + this.playerPos.y + 0.5;
   }
 
@@ -262,11 +287,19 @@ export class NeonGameEngine {
     const targetY = this.app.screen.height / 2 - iso.y;
     this.worldContainer.x += (targetX - this.worldContainer.x) * 0.14;
     this.worldContainer.y += (targetY - this.worldContainer.y) * 0.14;
+    // Pixel-snap camera to prevent 1px tearing on isometric edges
+    this.worldContainer.x = Math.round(this.worldContainer.x);
+    this.worldContainer.y = Math.round(this.worldContainer.y);
   }
 
   private updateLighting(): void {
     const sample = sampleDayNight(this.state.timeMinutes);
     this.worldContainer.tint = sample.tintHex;
+
+    // Boost additive neon glow at dusk/night, soften in harsh daylight
+    const isNight = sample.phaseLabel === 'NIGHT';
+    const isDusk = sample.phaseLabel === 'DUSK';
+    this.emissiveLayer.alpha = isNight ? 0.95 : isDusk ? 0.65 : 0.22;
 
     this.nightOverlay.clear();
     this.nightOverlay.rect(0, 0, this.app.screen.width, this.app.screen.height);
