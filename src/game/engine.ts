@@ -208,7 +208,7 @@ export class NeonGameEngine {
     if (saved) {
       const matchedTheme = APARTMENT_THEMES.find((t) => t.id === saved.apartmentThemeId);
       if (matchedTheme) this.apartmentTheme = matchedTheme;
-      this.currentZone = this.zones[saved.zoneId] ?? this.zones.apartment;
+      this.currentZone = this.zones[saved.zoneId as ZoneId] ?? this.zones.apartment;
       this.playerPos = { ...saved.playerPos };
       this.gigsCompleted = saved.gigsCompleted ?? 0;
       this.placedFurniture =
@@ -605,7 +605,7 @@ export class NeonGameEngine {
 
     if (newlyCompleted.length > 0) {
       this.state.quests = quests;
-      const bonus = newlyCompleted.reduce((sum, q) => sum + q.rewardCredits, 0);
+      const bonus = newlyCompleted.reduce((sum: number, q) => sum + q.rewardCredits, 0);
       this.state.credits += bonus;
       this.audio.playInteract();
       this.showToast(`Contract complete! +€$${bonus}`);
