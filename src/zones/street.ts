@@ -8,8 +8,8 @@ export function createStreetZone(): ZoneData {
   for (let y = 0; y < height; y++) {
     const row: TileCell[] = [];
     for (let x = 0; x < width; x++) {
-      const isSidewalk = y <= 2 || x <= 2;
-      const isCrosswalk = !isSidewalk && y === 5 && x >= 4 && x <= 7;
+      const isSidewalk = y <= 2 || x <= 1;
+      const isCrosswalk = !isSidewalk && y === 5 && x >= 3 && x <= 7;
       row.push({
         x,
         y,
@@ -20,16 +20,16 @@ export function createStreetZone(): ZoneData {
     cells.push(row);
   }
 
-  // Background skyline wall
+  // Tall Night City street facade wall
   for (let x = 0; x < width; x++) {
     cells[0][x].prop = 'wall_street';
     cells[0][x].solid = true;
   }
 
-  // Return Door to Apartment
-  cells[1][1].prop = 'door_to_apt';
-  cells[1][1].solid = true;
-  cells[1][1].interactable = {
+  // Megabuilding Lobby Door recessed cleanly into the background facade
+  cells[0][2].prop = 'door_to_apt';
+  cells[0][2].solid = true;
+  cells[0][2].interactable = {
     id: 'door_to_apt',
     label: 'MEGABUILDING LOBBY',
     description: 'Return to your apartment.',
@@ -38,13 +38,13 @@ export function createStreetZone(): ZoneData {
     creditsDelta: 0,
     minutesCost: 10,
     targetZone: 'apartment',
-    targetSpawn: { x: 6, y: 4 }
+    targetSpawn: { x: 6, y: 1 }
   };
 
-  // Street Ramen Stall
-  cells[2][5].prop = 'ramen_stall';
-  cells[2][5].solid = true;
-  cells[2][5].interactable = {
+  // Street Ramen Stall neatly tucked on the upper sidewalk
+  cells[1][5].prop = 'ramen_stall';
+  cells[1][5].solid = true;
+  cells[1][5].interactable = {
     id: 'ramen_stall',
     label: 'KABUKI RAMEN STALL',
     description: 'Hot synthetic noodles on a rainy curb.',
@@ -54,10 +54,10 @@ export function createStreetZone(): ZoneData {
     minutesCost: 45
   };
 
-  // Vending Machine
-  cells[2][8].prop = 'vending';
-  cells[2][8].solid = true;
-  cells[2][8].interactable = {
+  // Ni-Cola Vending Machine flush on the sidewalk right side
+  cells[1][8].prop = 'vending';
+  cells[1][8].solid = true;
+  cells[1][8].interactable = {
     id: 'vending',
     label: 'NI-COLA VENDING',
     description: 'Grab a cold energy drink.',
@@ -67,15 +67,15 @@ export function createStreetZone(): ZoneData {
     minutesCost: 5
   };
 
-  // Streetlamps & Holo Signs (2.5D depth occlusion props)
-  cells[4][2].prop = 'streetlamp';
-  cells[4][2].solid = true;
+  // Curbside streetlamps & glowing holo-sign aligned cleanly along the sidewalk edge
+  cells[2][1].prop = 'streetlamp';
+  cells[2][1].solid = true;
 
-  cells[7][2].prop = 'holo_sign';
-  cells[7][2].solid = true;
+  cells[6][1].prop = 'holo_sign';
+  cells[6][1].solid = true;
 
-  cells[4][7].prop = 'streetlamp';
-  cells[4][7].solid = true;
+  cells[2][7].prop = 'streetlamp';
+  cells[2][7].solid = true;
 
   return {
     id: 'street',

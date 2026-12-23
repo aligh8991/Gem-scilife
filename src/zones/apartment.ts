@@ -8,7 +8,7 @@ export function createApartmentZone(): ZoneData {
   for (let y = 0; y < height; y++) {
     const row: TileCell[] = [];
     for (let x = 0; x < width; x++) {
-      const isRug = x >= 2 && x <= 5 && y >= 2 && y <= 5;
+      const isRug = x >= 2 && x <= 5 && y >= 3 && y <= 6;
       row.push({
         x,
         y,
@@ -19,7 +19,7 @@ export function createApartmentZone(): ZoneData {
     cells.push(row);
   }
 
-  // Back walls with Night City neon window
+  // Clean cutaway back walls with twin Night City skyline windows
   for (let x = 0; x < width; x++) {
     cells[0][x].prop = x === 3 || x === 4 ? 'wall_window' : 'wall_apt';
     cells[0][x].solid = true;
@@ -29,7 +29,7 @@ export function createApartmentZone(): ZoneData {
     cells[y][0].solid = true;
   }
 
-  // Bed (Sleep / Energy)
+  // Bed tucked flush in the back-left sleeping nook
   cells[2][1].prop = 'bed';
   cells[2][1].solid = true;
   cells[2][1].interactable = {
@@ -42,20 +42,7 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 360
   };
 
-  // Cyberdeck Terminal (Gigs / Activities)
-  cells[1][5].prop = 'terminal';
-  cells[1][5].solid = true;
-  cells[1][5].interactable = {
-    id: 'terminal',
-    label: 'CYBERDECK TERMINAL',
-    description: 'Run a quick netrunner gig for Eurodollars.',
-    actionLabel: 'NETRUN (+€$120, -25 EN)',
-    energyDelta: -25,
-    creditsDelta: 120,
-    minutesCost: 120
-  };
-
-  // Fridge / Synth-Coffee
+  // Synth-Coffee Fridge flush against back wall (left side)
   cells[1][2].prop = 'fridge';
   cells[1][2].solid = true;
   cells[1][2].interactable = {
@@ -68,10 +55,23 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 20
   };
 
-  // Door to Neon Street District
-  cells[4][7].prop = 'door_to_street';
-  cells[4][7].solid = true;
-  cells[4][7].interactable = {
+  // Cyberdeck Terminal desk flush against back wall (right side)
+  cells[1][5].prop = 'terminal';
+  cells[1][5].solid = true;
+  cells[1][5].interactable = {
+    id: 'terminal',
+    label: 'CYBERDECK TERMINAL',
+    description: 'Run a quick netrunner gig for Eurodollars.',
+    actionLabel: 'NETRUN (+€$120, -25 EN)',
+    energyDelta: -25,
+    creditsDelta: 120,
+    minutesCost: 120
+  };
+
+  // Elevator Exit Door recessed cleanly into the back wall right corner
+  cells[0][7].prop = 'door_to_street';
+  cells[0][7].solid = true;
+  cells[0][7].interactable = {
     id: 'door_to_street',
     label: 'ELEVATOR TO STREET',
     description: 'Head down to the Neon Street District.',
@@ -88,7 +88,7 @@ export function createApartmentZone(): ZoneData {
     name: 'MEGABUILDING APT',
     width,
     height,
-    spawn: { x: 3, y: 3 },
+    spawn: { x: 3, y: 4 },
     cells
   };
 }
