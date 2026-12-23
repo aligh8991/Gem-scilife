@@ -1,18 +1,17 @@
-import { TILE_H, TILE_W } from '../config/constants';
+import { TILE_SIZE } from '../config/constants';
+import type { GridPoint } from '../types';
 
 export function gridToIso(gx: number, gy: number): { x: number; y: number } {
   return {
-    x: (gx - gy) * (TILE_W / 2),
-    y: (gx + gy) * (TILE_H / 2)
+    x: gx * TILE_SIZE,
+    y: gy * TILE_SIZE
   };
 }
 
-export function isoToGrid(ix: number, iy: number): { x: number; y: number } {
-  const halfW = TILE_W / 2;
-  const halfH = TILE_H / 2;
+export function isoToGrid(sx: number, sy: number): GridPoint {
   return {
-    x: (ix / halfW + iy / halfH) / 2,
-    y: (iy / halfH - ix / halfW) / 2
+    x: sx / TILE_SIZE,
+    y: sy / TILE_SIZE
   };
 }
 
