@@ -13,18 +13,16 @@ body,
   height: 100%;
   overflow: hidden;
   background: #090914;
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   user-select: none;
 }
 
-/* Keep the canvas mounted behind UI */
 #game-canvas {
   position: fixed;
   inset: 0;
   z-index: 1;
 }
 
-/* UI overlay: transparent & non-blocking so the game stays visible in portrait too */
 #ui-root {
   position: fixed;
   inset: 0;
@@ -38,26 +36,281 @@ body,
   pointer-events: auto;
 }
 
-/* Portrait rotation hint: compact pill at the bottom, never a dark full-screen blocker */
+/* Stardew-style 9-slice / stepped-bevel cyberpunk panel */
+.sv-panel {
+  background: linear-gradient(180deg, rgba(24, 21, 46, 0.94) 0%, rgba(13, 12, 28, 0.96) 100%);
+  border: 2px solid #29f0ff;
+  box-shadow:
+    inset 0 0 0 2px #100e20,
+    inset 0 2px 0 rgba(255, 244, 210, 0.25),
+    0 4px 0 #100e20,
+    0 8px 22px rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+  color: #f4f7ff;
+}
+
+/* Top-Left Stardew Clock + Energy + Eurodollars Widget */
+.sv-clock-hud {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  padding: 8px 11px;
+  min-width: 162px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sv-clock-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #f7df38;
+}
+
+.sv-zone-label {
+  font-size: 9px;
+  color: #29f0ff;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 155px;
+}
+
+.sv-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.sv-credits {
+  color: #4dff79;
+}
+
+.sv-energy-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.sv-energy-label {
+  font-size: 9px;
+  color: #ff2a85;
+  font-weight: 800;
+}
+
+.sv-energy-track {
+  flex: 1;
+  height: 8px;
+  background: #100e20;
+  border: 1px solid #4f5a7a;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.sv-energy-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff2a85 0%, #f7df38 65%, #4dff79 100%);
+  transition: width 0.2s ease;
+}
+
+/* Top-Right Action Bar (Zoom, Customize, SFX, Fullscreen) */
+.sv-topbar-actions {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: calc(100vw - 190px);
+  z-index: 45;
+}
+
+.sv-btn {
+  background: rgba(16, 15, 34, 0.94);
+  color: #f4f7ff;
+  border: 2px solid #29f0ff;
+  box-shadow: inset 0 0 0 1px #100e20, 0 3px 0 #100e20;
+  border-radius: 5px;
+  padding: 6px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.sv-btn:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 0 0 1px #100e20, 0 1px 0 #100e20;
+}
+
+.sv-btn--gold {
+  border-color: #f7df38;
+  color: #f7df38;
+}
+
+.sv-btn--pink {
+  border-color: #ff2a85;
+  color: #ff2a85;
+}
+
+.sv-badge {
+  background: rgba(16, 15, 34, 0.9);
+  border: 1px solid #4f5a7a;
+  border-radius: 5px;
+  padding: 6px 7px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9fb0d4;
+  line-height: 1;
+}
+
+/* Bottom-Left Virtual Thumbstick (Stardew mobile style) */
+.sv-joystick-zone {
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(41, 240, 255, 0.14) 0%, rgba(16, 14, 32, 0.78) 72%);
+  border: 2px solid rgba(41, 240, 255, 0.7);
+  box-shadow: inset 0 0 0 2px #100e20, 0 4px 0 #100e20;
+  z-index: 40;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.sv-joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f7df38 0%, #ff9d2e 100%);
+  border: 2px solid #100e20;
+  box-shadow: 0 3px 0 #100e20;
+  pointer-events: none;
+}
+
+/* Bottom-Right Interact Button */
+.sv-interact-btn {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ff2a85 0%, #9e1b5c 100%);
+  color: #fff7fb;
+  border: 3px solid #f7df38;
+  box-shadow: 0 4px 0 #100e20, 0 0 18px rgba(255, 42, 133, 0.45);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  z-index: 40;
+  touch-action: none;
+}
+
+.sv-interact-btn:disabled {
+  opacity: 0.45;
+  border-color: #4f5a7a;
+  background: #23283d;
+  box-shadow: 0 3px 0 #100e20;
+}
+
+.sv-interact-btn:active:not(:disabled) {
+  transform: translateY(3px);
+}
+
+/* Stardew-style bottom dialogue / action banner */
+.hud-prompt {
+  position: fixed;
+  bottom: max(142px, calc(env(safe-area-inset-bottom) + 122px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  z-index: 42;
+  max-width: calc(100vw - 32px);
+}
+
+.hud-prompt-title {
+  font-size: 11px;
+  font-weight: 900;
+  color: #f7df38;
+  letter-spacing: 0.6px;
+}
+
+.hud-prompt-desc {
+  font-size: 10px;
+  color: #c8d4f0;
+  margin-top: 2px;
+}
+
+.hud-prompt button {
+  background: #f7df38;
+  color: #100e20;
+  border: 2px solid #100e20;
+  border-radius: 5px;
+  padding: 7px 11px;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hud-toast {
+  position: fixed;
+  top: max(76px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f7df38;
+  letter-spacing: 0.5px;
+  z-index: 50;
+  white-space: nowrap;
+}
+
+/* Non-blocking portrait rotation hint pill */
 .rotate-hint,
 .orientation-overlay,
 [data-rotate-overlay] {
   position: fixed;
   left: 50%;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: max(8px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 35;
   pointer-events: none;
-  background: rgba(14, 14, 28, 0.88);
+  background: rgba(16, 15, 34, 0.88);
   color: #29f0ff;
-  border: 1px solid rgba(41, 240, 255, 0.55);
+  border: 1px solid rgba(41, 240, 255, 0.6);
   border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 11px;
+  padding: 4px 12px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.4px;
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
 @media (orientation: landscape) {
@@ -66,49 +319,4 @@ body,
   [data-rotate-overlay] {
     display: none !important;
   }
-}
-
-.hud-toast {
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(14, 14, 28, 0.92);
-  color: #f7df38;
-  border: 1px solid #f7df38;
-  border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  z-index: 50;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-}
-
-.hud-prompt {
-  position: fixed;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(14, 14, 28, 0.94);
-  border: 1px solid #ff2a85;
-  border-radius: 10px;
-  padding: 10px 14px;
-  color: #eef4ff;
-  z-index: 42;
-  max-width: calc(100vw - 220px);
-}
-
-.hud-prompt button {
-  background: #f7df38;
-  color: #090914;
-  border: none;
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
 }
