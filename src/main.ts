@@ -3,6 +3,18 @@ import { NeonGameEngine } from './game/engine';
 import { GameHud } from './ui/hud';
 import { CustomizerDrawer } from './ui/customizerDrawer';
 
+function ensurePortraitPill(): void {
+  const existing = document.querySelector('.rotate-hint, .orientation-overlay, [data-rotate-overlay]');
+  if (existing) {
+    existing.classList.add('rotate-hint');
+    return;
+  }
+  const pill = document.createElement('div');
+  pill.className = 'rotate-hint';
+  pill.textContent = 'Rotate phone for wider view';
+  document.body.appendChild(pill);
+}
+
 async function bootstrap(): Promise<void> {
   const canvasMount = document.getElementById('game-canvas')!;
   const uiRoot = document.getElementById('ui-root')!;
@@ -60,9 +72,9 @@ async function bootstrap(): Promise<void> {
   zoomBadge = document.createElement('div');
   zoomBadge.textContent = '100%';
   Object.assign(zoomBadge.style, {
-    background: 'rgba(14, 14, 28, 0.85)',
-    color: '#8e9bbd',
-    border: '1px solid #303a59',
+    background: 'rgba(14, 14, 28, 0.9)',
+    color: '#eef4ff',
+    border: '1px solid #3d4a73',
     borderRadius: '6px',
     padding: '6px 8px',
     fontSize: '10px',
@@ -73,7 +85,7 @@ async function bootstrap(): Promise<void> {
   customizeBtn.type = 'button';
   customizeBtn.textContent = 'CUSTOMIZE';
   Object.assign(customizeBtn.style, {
-    background: 'rgba(14, 14, 28, 0.92)',
+    background: 'rgba(14, 14, 28, 0.94)',
     color: '#29f0ff',
     border: '1px solid #29f0ff',
     borderRadius: '6px',
@@ -89,7 +101,7 @@ async function bootstrap(): Promise<void> {
   muteBtn.type = 'button';
   muteBtn.textContent = 'SFX: ON';
   Object.assign(muteBtn.style, {
-    background: 'rgba(14, 14, 28, 0.92)',
+    background: 'rgba(14, 14, 28, 0.94)',
     color: '#f7df38',
     border: '1px solid #f7df38',
     borderRadius: '6px',
@@ -106,6 +118,8 @@ async function bootstrap(): Promise<void> {
 
   controls.append(zoomBadge, customizeBtn, muteBtn);
   uiRoot.appendChild(controls);
+
+  ensurePortraitPill();
 }
 
 bootstrap();
