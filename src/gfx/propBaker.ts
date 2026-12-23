@@ -1,6 +1,6 @@
 import { Texture } from 'pixi.js';
 import { PALETTE, rampHex } from '../config/palette';
-import type { DecalKind, PropKind } from '../types';
+import type { CarKind, DecalKind, PropKind } from '../types';
 import {
   bufferToTexture,
   createPixelBuffer,
@@ -13,7 +13,6 @@ export function bakePropStamp(
   kind: PropKind,
   overrides?: { wallColor?: string; trimColor?: string }
 ): { tex: Texture; emissive?: Texture } {
-  // Generous 64x64 canvas for 3/4 top-down overhangs (canopies, lamps, tall walls)
   const w = 64;
   const h = 64;
   const cx = 32;
@@ -31,34 +30,71 @@ export function bakePropStamp(
   };
 
   switch (kind) {
-    case 'wall_apt':
-    case 'wall_apt_left':
-    case 'wall_apt_corner': {
-      fillRectPx(buf, cx - 16, baseY - 36, 32, 36, PALETTE.ink);
-      fillRectPx(buf, cx - 16, baseY - 36, 32, 8, rampHex(wallCol, 0.25));
-      fillRectPx(buf, cx - 16, baseY - 28, 32, 22, wallCol);
+    case 'wall_apt_top': {
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 7, rampHex(wallCol, 0.28));
+      fillRectPx(buf, cx - 16, baseY - 27, 32, 21, wallCol);
       fillRectPx(buf, cx - 16, baseY - 6, 32, 6, PALETTE.metalDark);
       fillRectPx(buf, cx - 16, baseY - 7, 32, 1, trimCol);
-      addGlow(cx - 16, baseY - 7, 32, 2, trimCol, 0.4);
+      addGlow(cx - 16, baseY - 7, 32, 2, trimCol, 0.35);
+      break;
+    }
+
+    case 'wall_apt_left': {
+      // Vertical left cutaway wall (facing right into the room)
+      fillRectPx(buf, cx - 16, baseY - 34, 14, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 15, baseY - 33, 12, 6, rampHex(wallCol, 0.22));
+      fillRectPx(buf, cx - 15, baseY - 27, 12, 27, rampHex(wallCol, -0.06));
+      fillRectPx(buf, cx - 4, baseY - 33, 1, 33, trimCol);
+      addGlow(cx - 4, baseY - 30, 2, 26, trimCol, 0.32);
+      break;
+    }
+
+    case 'wall_apt_right': {
+      // Vertical right cutaway wall (facing left into the room — fixes the reversed wall bug!)
+      fillRectPx(buf, cx + 2, baseY - 34, 14, 34, PALETTE.ink);
+      fillRectPx(buf, cx + 3, baseY - 33, 12, 6, rampHex(wallCol, 0.14));
+      fillRectPx(buf, cx + 3, baseY - 27, 12, 27, rampHex(wallCol, -0.22));
+      fillRectPx(buf, cx + 3, baseY - 33, 1, 33, rampHex(trimCol, -0.15));
+      addGlow(cx + 2, baseY - 30, 2, 26, trimCol, 0.28);
+      break;
+    }
+
+    case 'wall_apt_corner_tl': {
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 7, rampHex(wallCol, 0.28));
+      fillRectPx(buf, cx - 16, baseY - 27, 32, 27, rampHex(wallCol, -0.04));
+      fillRectPx(buf, cx - 16, baseY - 7, 32, 1, trimCol);
+      fillRectPx(buf, cx - 4, baseY - 33, 1, 33, trimCol);
+      addGlow(cx - 12, baseY - 26, 20, 20, trimCol, 0.28);
+      break;
+    }
+
+    case 'wall_apt_corner_tr': {
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 7, rampHex(wallCol, 0.22));
+      fillRectPx(buf, cx - 16, baseY - 27, 32, 27, rampHex(wallCol, -0.18));
+      fillRectPx(buf, cx - 16, baseY - 7, 32, 1, trimCol);
+      fillRectPx(buf, cx + 3, baseY - 33, 1, 33, trimCol);
+      addGlow(cx - 8, baseY - 26, 18, 20, trimCol, 0.26);
       break;
     }
 
     case 'wall_window': {
-      fillRectPx(buf, cx - 16, baseY - 36, 32, 36, PALETTE.ink);
-      fillRectPx(buf, cx - 16, baseY - 36, 32, 8, rampHex(wallCol, 0.25));
-      fillRectPx(buf, cx - 16, baseY - 28, 32, 22, wallCol);
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 16, baseY - 34, 32, 7, rampHex(wallCol, 0.28));
+      fillRectPx(buf, cx - 16, baseY - 27, 32, 21, wallCol);
       fillRectPx(buf, cx - 16, baseY - 6, 32, 6, PALETTE.metalDark);
       fillRectPx(buf, cx - 16, baseY - 7, 32, 1, trimCol);
-      // Night city skyline window
-      fillRectPx(buf, cx - 12, baseY - 26, 24, 17, PALETTE.ink);
-      fillRectPx(buf, cx - 11, baseY - 25, 22, 15, '#121d45');
-      fillRectPx(buf, cx - 9, baseY - 20, 5, 10, '#090d1f');
-      fillRectPx(buf, cx - 2, baseY - 23, 6, 13, '#0b1129');
-      fillRectPx(buf, cx + 6, baseY - 18, 4, 8, '#090d1f');
-      fillRectPx(buf, cx - 7, baseY - 17, 2, 2, PALETTE.neonCyan);
-      fillRectPx(buf, cx + 1, baseY - 20, 2, 2, PALETTE.neonPink);
-      fillRectPx(buf, cx + 7, baseY - 15, 2, 2, PALETTE.neonYellow);
-      addGlow(cx - 10, baseY - 24, 20, 13, PALETTE.neonCyan, 0.35);
+      fillRectPx(buf, cx - 12, baseY - 25, 24, 16, PALETTE.ink);
+      fillRectPx(buf, cx - 11, baseY - 24, 22, 14, '#121d45');
+      fillRectPx(buf, cx - 9, baseY - 19, 5, 9, '#090d1f');
+      fillRectPx(buf, cx - 2, baseY - 22, 6, 12, '#0b1129');
+      fillRectPx(buf, cx + 6, baseY - 17, 4, 7, '#090d1f');
+      fillRectPx(buf, cx - 7, baseY - 16, 2, 2, PALETTE.neonCyan);
+      fillRectPx(buf, cx + 1, baseY - 19, 2, 2, PALETTE.neonPink);
+      fillRectPx(buf, cx + 7, baseY - 14, 2, 2, PALETTE.neonYellow);
+      addGlow(cx - 10, baseY - 23, 20, 12, PALETTE.neonCyan, 0.35);
       break;
     }
 
@@ -76,15 +112,12 @@ export function bakePropStamp(
     case 'bed': {
       stampEllipseShadow(buf, cx, baseY + 1, 15, 5, 0.45);
       fillRectPx(buf, cx - 13, baseY - 26, 26, 26, PALETTE.ink);
-      // Headboard
       fillRectPx(buf, cx - 12, baseY - 25, 24, 6, PALETTE.metalMid);
       fillRectPx(buf, cx - 10, baseY - 23, 20, 2, trimCol);
       addGlow(cx - 10, baseY - 23, 20, 2, trimCol, 0.55);
-      // Mattress + pillows
       fillRectPx(buf, cx - 12, baseY - 19, 24, 18, PALETTE.bedPillow);
       fillRectPx(buf, cx - 10, baseY - 18, 9, 5, '#e8edf5');
       fillRectPx(buf, cx + 1, baseY - 18, 9, 5, '#e8edf5');
-      // Blanket
       fillRectPx(buf, cx - 12, baseY - 12, 24, 11, PALETTE.bedSheet);
       fillRectPx(buf, cx - 12, baseY - 12, 24, 2, rampHex(PALETTE.bedSheet, 0.25));
       fillRectPx(buf, cx - 12, baseY - 3, 24, 2, rampHex(PALETTE.bedSheet, -0.35));
@@ -93,15 +126,11 @@ export function bakePropStamp(
 
     case 'terminal': {
       stampEllipseShadow(buf, cx, baseY + 1, 14, 4, 0.4);
-      // Desk legs
       fillRectPx(buf, cx - 12, baseY - 10, 3, 10, PALETTE.metalDark);
       fillRectPx(buf, cx + 9, baseY - 10, 3, 10, PALETTE.metalDark);
-      // Desk top
       fillRectPx(buf, cx - 14, baseY - 14, 28, 7, PALETTE.ink);
       fillRectPx(buf, cx - 13, baseY - 13, 26, 5, PALETTE.metalMid);
-      // Keyboard
       fillRectPx(buf, cx - 7, baseY - 11, 14, 2, PALETTE.neonPink);
-      // Dual-tone cyber monitor
       fillRectPx(buf, cx - 10, baseY - 28, 20, 14, PALETTE.ink);
       fillRectPx(buf, cx - 9, baseY - 27, 18, 12, '#063340');
       fillRectPx(buf, cx - 7, baseY - 24, 10, 2, PALETTE.neonCyan);
@@ -136,23 +165,18 @@ export function bakePropStamp(
 
     case 'ramen_stall': {
       stampEllipseShadow(buf, cx, baseY + 2, 22, 6, 0.45);
-      // Wooden counter
       fillRectPx(buf, cx - 20, baseY - 16, 40, 16, PALETTE.ink);
       fillRectPx(buf, cx - 19, baseY - 15, 38, 14, PALETTE.woodWarm);
       fillRectPx(buf, cx - 19, baseY - 15, 38, 3, rampHex(PALETTE.woodWarm, 0.25));
-      // Ramen bowl
       fillRectPx(buf, cx - 4, baseY - 18, 8, 4, PALETTE.crosswalk);
       fillRectPx(buf, cx - 3, baseY - 17, 6, 2, PALETTE.neonAmber);
-      // Support poles
       fillRectPx(buf, cx - 19, baseY - 36, 3, 21, PALETTE.metalDark);
       fillRectPx(buf, cx + 16, baseY - 36, 3, 21, PALETTE.metalDark);
-      // Overhanging awning (breaks 1-tile box)
       fillRectPx(buf, cx - 25, baseY - 42, 50, 10, PALETTE.ink);
       fillRectPx(buf, cx - 24, baseY - 41, 48, 8, PALETTE.neonPink);
       for (let ax = cx - 22; ax < cx + 22; ax += 8) {
         fillRectPx(buf, ax, baseY - 41, 4, 8, rampHex(PALETTE.neonPink, 0.22));
       }
-      // Lanterns
       fillRectPx(buf, cx - 16, baseY - 31, 6, 7, PALETTE.neonAmber);
       fillRectPx(buf, cx + 10, baseY - 31, 6, 7, PALETTE.neonAmber);
       addGlow(cx - 16, baseY - 31, 6, 7, PALETTE.neonAmber, 0.78);
@@ -200,6 +224,42 @@ export function bakePropStamp(
   return {
     tex: bufferToTexture(buf),
     emissive: hasEmissive ? bufferToTexture(eBuf) : undefined
+  };
+}
+
+export function bakeCarStamp(kind: CarKind): { tex: Texture; emissive: Texture } {
+  const w = 64;
+  const h = 36;
+  const buf = createPixelBuffer(w, h);
+  const eBuf = createPixelBuffer(w, h);
+
+  const body =
+    kind === 'car_taxi'
+      ? PALETTE.neonYellow
+      : kind === 'car_cyber'
+      ? PALETTE.neonCyan
+      : PALETTE.neonPurple;
+
+  stampEllipseShadow(buf, 32, 30, 26, 5, 0.45);
+  fillRectPx(buf, 6, 10, 52, 18, PALETTE.ink);
+  fillRectPx(buf, 7, 11, 50, 16, body);
+  fillRectPx(buf, 7, 22, 50, 5, rampHex(body, -0.35));
+  // Cabin glass
+  fillRectPx(buf, 17, 12, 28, 7, '#101b36');
+  fillRectPx(buf, 20, 13, 20, 3, '#29f0ff');
+  // Wheels
+  fillRectPx(buf, 12, 25, 9, 6, PALETTE.ink);
+  fillRectPx(buf, 43, 25, 9, 6, PALETTE.ink);
+  // Headlights (right) & tail lights (left)
+  fillRectPx(buf, 55, 16, 3, 5, '#ffffff');
+  fillRectPx(buf, 6, 16, 3, 5, PALETTE.neonPink);
+
+  stampGlowHalo(eBuf, 54, 15, 6, 7, '#fff6b8', 0.85);
+  stampGlowHalo(eBuf, 4, 15, 6, 7, PALETTE.neonPink, 0.75);
+
+  return {
+    tex: bufferToTexture(buf),
+    emissive: bufferToTexture(eBuf)
   };
 }
 
