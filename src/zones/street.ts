@@ -30,13 +30,13 @@ export function createStreetZone(): ZoneData {
   cells[0][2].interactable = {
     id: 'door_to_apt',
     label: 'MEGABUILDING LOBBY',
-    description: 'Return to your apartment.',
+    description: 'Return to your Orbital Suite.',
     actionLabel: 'GO HOME',
     energyDelta: 0,
     creditsDelta: 0,
     minutesCost: 10,
     targetZone: 'apartment',
-    targetSpawn: { x: 7, y: 1 }
+    targetSpawn: { x: 8, y: 1 }
   };
 
   cells[1][5].prop = 'ramen_stall';
@@ -45,8 +45,8 @@ export function createStreetZone(): ZoneData {
     id: 'ramen_stall',
     label: 'KABUKI RAMEN STALL',
     description: 'Hot synthetic noodles on a rainy curb.',
-    actionLabel: 'EAT (+40 EN, -€$25)',
-    energyDelta: 40,
+    actionLabel: 'EAT (+42 EN, -€$25)',
+    energyDelta: 42,
     creditsDelta: -25,
     minutesCost: 45
   };
