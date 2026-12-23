@@ -157,31 +157,6 @@ function drawIsoDecalLeft(
   fillPoly(ctx, [a, b, c, d], color);
 }
 
-function drawIsoDecalRight(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  baseY: number,
-  xPlane: number,
-  y0: number,
-  y1: number,
-  z0: number,
-  z1: number,
-  color: string,
-  glowAlpha = 0
-): void {
-  const a = isoProj(cx, baseY, xPlane, y0, z0);
-  const b = isoProj(cx, baseY, xPlane, y1, z0);
-  const c = isoProj(cx, baseY, xPlane, y1, z1);
-  const d = isoProj(cx, baseY, xPlane, y0, z1);
-  if (glowAlpha > 0) {
-    ctx.save();
-    ctx.globalAlpha = glowAlpha;
-    fillPoly(ctx, [[a[0] - 2, a[1] + 2], [b[0] + 2, b[1] + 2], [c[0] + 2, c[1] - 2], [d[0] - 2, d[1] - 2]], color);
-    ctx.restore();
-  }
-  fillPoly(ctx, [a, b, c, d], color);
-}
-
 function bakeTile(kind: TileKind): Texture {
   const [canvas, ctx] = createCanvas(TILE_W, TILE_H);
   const cx = TILE_W / 2;
