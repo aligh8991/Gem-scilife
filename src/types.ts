@@ -24,6 +24,34 @@ export type PropKind =
   | 'holo_sign'
   | 'wall_street';
 
+export type DecalKind =
+  | 'rug_shadow'
+  | 'cable_strip'
+  | 'neon_spill_cyan'
+  | 'neon_spill_pink'
+  | 'neon_spill_yellow'
+  | 'puddle_ripple'
+  | 'trash_bag'
+  | 'flyer_scatter';
+
+export interface DecalPlacement {
+  kind: DecalKind;
+  x: number;
+  y: number;
+  alpha?: number;
+  scale?: number;
+}
+
+export interface CharacterCustomization {
+  skinTone: string;
+  hairColor: string;
+  jacketColor: string;
+  accentColor: string;
+  visorColor: string;
+  pantsColor: string;
+  hairStyle: 'spikes' | 'bob' | 'mohawk';
+}
+
 export interface InteractableDef {
   id: string;
   label: string;
@@ -52,6 +80,7 @@ export interface ZoneData {
   height: number;
   spawn: { x: number; y: number };
   cells: TileCell[][];
+  decals: DecalPlacement[];
 }
 
 export interface GameState {
@@ -60,10 +89,10 @@ export interface GameState {
   maxEnergy: number;
   credits: number;
   day: number;
-  /** Minutes elapsed since 00:00 (0..1439) */
   timeMinutes: number;
   activePrompt: InteractableDef | null;
   toast: string | null;
+  customization: CharacterCustomization;
 }
 
 export interface GridPoint {
