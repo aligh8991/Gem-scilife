@@ -35,14 +35,16 @@ export function bakeTileStamp(
       } else if (kind === 'floor_apt_rug') {
         const border = x === 0 || x === 31 || y === 0 || y === 31;
         const innerTrim = x === 2 || x === 29 || y === 2 || y === 29;
-        if (border) {
-          color = rampHex(rugBase, -0.42);
-        } else if (innerTrim) {
-          color = (x + y) % 4 === 0 ? PALETTE.neonYellow : PALETTE.neonPink;
-        } else {
-          const weave = ((x + y) & 1) === 0;
-          color = rampHex(rugBase, weave ? 0.14 : -0.08);
-        }
+        if (border) color = rampHex(rugBase, -0.42);
+        else if (innerTrim) color = (x + y) % 4 === 0 ? PALETTE.neonYellow : PALETTE.neonPink;
+        else color = rampHex(rugBase, ((x + y) & 1) === 0 ? 0.14 : -0.08);
+      } else if (kind === 'floor_lounge') {
+        const grid = x % 16 === 0 || y % 16 === 0;
+        color = grid ? '#293252' : rampHex('#1a2238', bayerPick(x, y, 0.25) ? 0.08 : -0.05);
+      } else if (kind === 'floor_lab') {
+        const circuit = x === 16 || y === 16;
+        color = circuit ? '#194d5c' : rampHex('#131b2b', bayerPick(x, y, 0.2) ? 0.06 : -0.06);
+        if (x === 16 && y % 8 === 0) color = PALETTE.neonCyan;
       } else if (kind === 'floor_street') {
         const wetBand = Math.abs(y - 16 + Math.sin(x * 0.25) * 3) < 4;
         if (wetBand && n > 0.72) {

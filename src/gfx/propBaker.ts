@@ -41,7 +41,6 @@ export function bakePropStamp(
     }
 
     case 'wall_apt_left': {
-      // Vertical left cutaway wall (facing right into the room)
       fillRectPx(buf, cx - 16, baseY - 34, 14, 34, PALETTE.ink);
       fillRectPx(buf, cx - 15, baseY - 33, 12, 6, rampHex(wallCol, 0.22));
       fillRectPx(buf, cx - 15, baseY - 27, 12, 27, rampHex(wallCol, -0.06));
@@ -51,7 +50,6 @@ export function bakePropStamp(
     }
 
     case 'wall_apt_right': {
-      // Vertical right cutaway wall (facing left into the room — fixes the reversed wall bug!)
       fillRectPx(buf, cx + 2, baseY - 34, 14, 34, PALETTE.ink);
       fillRectPx(buf, cx + 3, baseY - 33, 12, 6, rampHex(wallCol, 0.14));
       fillRectPx(buf, cx + 3, baseY - 27, 12, 27, rampHex(wallCol, -0.22));
@@ -150,15 +148,52 @@ export function bakePropStamp(
       break;
     }
 
+    case 'holo_table': {
+      stampEllipseShadow(buf, cx, baseY + 1, 14, 4, 0.4);
+      fillRectPx(buf, cx - 12, baseY - 14, 24, 14, PALETTE.metalDark);
+      fillRectPx(buf, cx - 10, baseY - 12, 20, 4, trimCol);
+      fillRectPx(buf, cx - 8, baseY - 24, 16, 8, PALETTE.neonCyan);
+      addGlow(cx - 10, baseY - 26, 20, 14, PALETTE.neonCyan, 0.65);
+      break;
+    }
+
+    case 'cryo_pod': {
+      stampEllipseShadow(buf, cx, baseY + 1, 12, 4, 0.45);
+      fillRectPx(buf, cx - 10, baseY - 34, 20, 34, PALETTE.ink);
+      fillRectPx(buf, cx - 9, baseY - 33, 18, 32, PALETTE.metalMid);
+      fillRectPx(buf, cx - 6, baseY - 28, 12, 22, '#0a3a52');
+      fillRectPx(buf, cx - 4, baseY - 25, 8, 16, PALETTE.neonCyan);
+      addGlow(cx - 6, baseY - 29, 12, 24, PALETTE.neonCyan, 0.72);
+      break;
+    }
+
+    case 'couch': {
+      stampEllipseShadow(buf, cx, baseY + 1, 15, 4, 0.42);
+      fillRectPx(buf, cx - 14, baseY - 18, 28, 18, PALETTE.ink);
+      fillRectPx(buf, cx - 13, baseY - 17, 26, 7, PALETTE.neonPurple);
+      fillRectPx(buf, cx - 13, baseY - 10, 26, 9, rampHex(PALETTE.neonPurple, 0.2));
+      fillRectPx(buf, cx - 13, baseY - 3, 26, 2, trimCol);
+      addGlow(cx - 12, baseY - 4, 24, 2, trimCol, 0.35);
+      break;
+    }
+
     case 'door_to_street':
-    case 'door_to_apt': {
-      const glow = kind === 'door_to_street' ? PALETTE.neonYellow : PALETTE.neonCyan;
+    case 'door_to_apt':
+    case 'door_to_lounge':
+    case 'door_to_lab': {
+      const glow =
+        kind === 'door_to_street'
+          ? PALETTE.neonYellow
+          : kind === 'door_to_lounge'
+          ? PALETTE.neonPink
+          : kind === 'door_to_lab'
+          ? PALETTE.neonGreen
+          : PALETTE.neonCyan;
       fillRectPx(buf, cx - 14, baseY - 34, 28, 34, PALETTE.metalMid);
       fillRectPx(buf, cx - 10, baseY - 30, 20, 30, '#080c1a');
       fillRectPx(buf, cx - 12, baseY - 32, 2, 32, glow);
       fillRectPx(buf, cx + 10, baseY - 32, 2, 32, glow);
       fillRectPx(buf, cx - 12, baseY - 32, 24, 2, glow);
-      fillRectPx(buf, cx + 11, baseY - 16, 2, 4, PALETTE.neonGreen);
       addGlow(cx - 12, baseY - 32, 24, 32, glow, 0.55);
       break;
     }
@@ -244,13 +279,10 @@ export function bakeCarStamp(kind: CarKind): { tex: Texture; emissive: Texture }
   fillRectPx(buf, 6, 10, 52, 18, PALETTE.ink);
   fillRectPx(buf, 7, 11, 50, 16, body);
   fillRectPx(buf, 7, 22, 50, 5, rampHex(body, -0.35));
-  // Cabin glass
   fillRectPx(buf, 17, 12, 28, 7, '#101b36');
   fillRectPx(buf, 20, 13, 20, 3, '#29f0ff');
-  // Wheels
   fillRectPx(buf, 12, 25, 9, 6, PALETTE.ink);
   fillRectPx(buf, 43, 25, 9, 6, PALETTE.ink);
-  // Headlights (right) & tail lights (left)
   fillRectPx(buf, 55, 16, 3, 5, '#ffffff');
   fillRectPx(buf, 6, 16, 3, 5, PALETTE.neonPink);
 
@@ -278,11 +310,7 @@ export function bakeDecalStamp(kind: DecalKind): Texture {
       fillRectPx(buf, 24, 11, 18, 1, PALETTE.neonPink);
       break;
     case 'neon_spill_cyan':
-      stampEllipseShadow(buf, cx, cy, 18, 8, 0.16);
-      break;
     case 'neon_spill_pink':
-      stampEllipseShadow(buf, cx, cy, 18, 8, 0.16);
-      break;
     case 'neon_spill_yellow':
       stampEllipseShadow(buf, cx, cy, 18, 8, 0.16);
       break;
