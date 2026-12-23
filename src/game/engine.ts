@@ -1,7 +1,8 @@
-import { Application, Container, Graphics, Sprite } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { DEFAULT_CUSTOMIZATION } from '../config/customization';
 import { INTERACT_RADIUS, MINUTES_PER_SECOND, PLAYER_SPEED, TILE_H } from '../config/constants';
 import { bakeAllAssets, type BakedAssets, type FacingDir } from '../gfx/pixelBaker';
-import type { GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
+import type { CharacterCustomization, GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
 import { createApartmentZone } from '../zones/apartment';
 import { createStreetZone } from '../zones/street';
 import { sampleDayNight } from './dayNight';
@@ -11,8 +12,11 @@ import { findPath } from './pathfinding';
 export class NeonGameEngine {
   private app!: Application;
   private assets!: BakedAssets;
+  private playerSprites!: Record<FacingDir, [Texture, Texture, Texture]>;
+
   private worldContainer = new Container();
   private floorLayer = new Container();
+  private decalLayer = new Container();
   private entityLayer = new Container();
   private emissiveLayer = new Container();
   private nightOverlay = new Graphics();
@@ -47,7 +51,8 @@ export class NeonGameEngine {
       day: 1,
       timeMinutes: 20 * 60 + 30,
       activePrompt: null,
-      toast: null
+      toast: null,
+      customization: { ...DEFAULT_CUSTOMIZATION }
     };
   }
 
@@ -63,11 +68,13 @@ export class NeonGameEngine {
 
     mount.appendChild(this.app.canvas);
     this.assets = bakeAllAssets();
+    this.playerSprites = this.assets.bakePlayerSprites(this.state.customization);
 
     this.entityLayer.sortableChildren = true;
     this.emissiveLayer.blendMode = 'add';
 
     this.worldContainer.addChild(this.floorLayer);
+    this.worldContainer.addChild(this.decalLayer);
     this.worldContainer.addChild(this.entityLayer);
     this.worldContainer.addChild(this.emissiveLayer);
 
@@ -104,6 +111,15 @@ export class NeonGameEngine {
     this.app.ticker.add((ticker) => {
       this.update(ticker.deltaMS / 1000);
     });
+  }
+
+  public setCustomization(partial: Partial<CharacterCustomization>): void {
+    this.state.customization = { ...this.state.customization, ...partial };
+    this.playerSprites = this.assets.bakePlayerSprites(this.state.customization);
+    if (this.playerSprite) {
+      this.playerSprite.texture = this.playerSprites[this.facing][0];
+    }
+    this.emitState();
   }
 
   public setJoystick(x: number, y: number): void {
@@ -166,6 +182,7 @@ export class NeonGameEngine {
     this.path = [];
 
     this.floorLayer.removeChildren();
+    this.decalLayer.removeChildren();
     this.entityLayer.removeChildren();
     this.emissiveLayer.removeChildren();
 
@@ -182,7 +199,7 @@ export class NeonGameEngine {
         if (cell.prop) {
           const propSprite = new Sprite(this.assets.props[cell.prop]);
           propSprite.anchor.set(0.5, 1);
-          propSprite.position.set(iso.x, iso.y + TILE_H);
+          propSprite.position.set(iso.x, iso.y + TILE_H + 10);
           propSprite.zIndex = x + y + 0.2;
           this.entityLayer.addChild(propSprite);
 
@@ -190,14 +207,25 @@ export class NeonGameEngine {
           if (emTex) {
             const emSprite = new Sprite(emTex);
             emSprite.anchor.set(0.5, 1);
-            emSprite.position.set(iso.x, iso.y + TILE_H);
+            emSprite.position.set(iso.x, iso.y + TILE_H + 10);
             this.emissiveLayer.addChild(emSprite);
           }
         }
       }
     }
 
-    this.playerSprite = new Sprite(this.assets.playerFrames[this.facing][0]);
+    // Ground-level micro-clutter & neon spills independent of 1-tile collision blocks
+    for (const d of this.currentZone.decals) {
+      const iso = gridToIso(d.x, d.y);
+      const sprite = new Sprite(this.assets.decals[d.kind]);
+      sprite.anchor.set(0.5, 0.5);
+      sprite.position.set(iso.x, iso.y + TILE_H / 2);
+      sprite.alpha = d.alpha ?? 0.8;
+      if (d.scale) sprite.scale.set(d.scale);
+      this.decalLayer.addChild(sprite);
+    }
+
+    this.playerSprite = new Sprite(this.playerSprites[this.facing][0]);
     this.playerSprite.anchor.set(0.5, 0.9);
     this.entityLayer.addChild(this.playerSprite);
     this.syncPlayerSprite();
@@ -256,7 +284,7 @@ export class NeonGameEngine {
       moving = true;
     }
 
-    const frames = this.assets.playerFrames[this.facing];
+    const frames = this.playerSprites[this.facing];
     if (moving) {
       this.animTime += dt * 8;
       const frameIdx = Math.floor(this.animTime) % 2 === 0 ? 1 : 2;
@@ -287,7 +315,6 @@ export class NeonGameEngine {
     const targetY = this.app.screen.height / 2 - iso.y;
     this.worldContainer.x += (targetX - this.worldContainer.x) * 0.14;
     this.worldContainer.y += (targetY - this.worldContainer.y) * 0.14;
-    // Pixel-snap camera to prevent 1px tearing on isometric edges
     this.worldContainer.x = Math.round(this.worldContainer.x);
     this.worldContainer.y = Math.round(this.worldContainer.y);
   }
@@ -296,7 +323,6 @@ export class NeonGameEngine {
     const sample = sampleDayNight(this.state.timeMinutes);
     this.worldContainer.tint = sample.tintHex;
 
-    // Boost additive neon glow at dusk/night, soften in harsh daylight
     const isNight = sample.phaseLabel === 'NIGHT';
     const isDusk = sample.phaseLabel === 'DUSK';
     this.emissiveLayer.alpha = isNight ? 0.95 : isDusk ? 0.65 : 0.22;
