@@ -9,9 +9,11 @@ export type TileKind =
   | 'void';
 
 export type PropKind =
-  | 'wall_apt'
+  | 'wall_apt_top'
   | 'wall_apt_left'
-  | 'wall_apt_corner'
+  | 'wall_apt_right'
+  | 'wall_apt_corner_tl'
+  | 'wall_apt_corner_tr'
   | 'wall_window'
   | 'bed'
   | 'terminal'
@@ -23,6 +25,8 @@ export type PropKind =
   | 'streetlamp'
   | 'holo_sign'
   | 'wall_street';
+
+export type CarKind = 'car_taxi' | 'car_cyber' | 'car_van';
 
 export type DecalKind =
   | 'rug_shadow'
@@ -93,6 +97,7 @@ export interface GameState {
   activePrompt: InteractableDef | null;
   toast: string | null;
   customization: CharacterCustomization;
+  zoom: number;
 }
 
 export interface GridPoint {

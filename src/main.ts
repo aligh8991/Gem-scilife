@@ -10,9 +10,13 @@ async function bootstrap(): Promise<void> {
   let hud: GameHud | null = null;
   let drawer: CustomizerDrawer | null = null;
   let engineRef: NeonGameEngine | null = null;
+  let zoomBadge: HTMLDivElement | null = null;
 
   const engine = new NeonGameEngine((state) => {
     hud?.render(state);
+    if (zoomBadge) {
+      zoomBadge.textContent = `${Math.round(state.zoom * 50)}%`;
+    }
     if (engineRef) {
       drawer?.sync(state.customization, engineRef.getApartmentThemeId());
     }
@@ -42,15 +46,27 @@ async function bootstrap(): Promise<void> {
     onInteract: () => engine.triggerInteract()
   });
 
-  // Add floating Customize & Mute buttons cleanly inside uiRoot
   const controls = document.createElement('div');
   Object.assign(controls.style, {
     position: 'fixed',
-    top: '16px',
-    right: '16px',
+    top: 'max(14px, env(safe-area-inset-top))',
+    right: 'max(14px, env(safe-area-inset-right))',
     display: 'flex',
-    gap: '8px',
+    gap: '6px',
+    alignItems: 'center',
     zIndex: '45'
+  });
+
+  zoomBadge = document.createElement('div');
+  zoomBadge.textContent = '100%';
+  Object.assign(zoomBadge.style, {
+    background: 'rgba(14, 14, 28, 0.85)',
+    color: '#8e9bbd',
+    border: '1px solid #303a59',
+    borderRadius: '6px',
+    padding: '6px 8px',
+    fontSize: '10px',
+    fontWeight: '700'
   });
 
   const customizeBtn = document.createElement('button');
@@ -88,7 +104,7 @@ async function bootstrap(): Promise<void> {
     muteBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
   });
 
-  controls.append(customizeBtn, muteBtn);
+  controls.append(zoomBadge, customizeBtn, muteBtn);
   uiRoot.appendChild(controls);
 }
 
