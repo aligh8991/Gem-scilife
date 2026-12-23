@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { APARTMENT_THEMES, DEFAULT_CUSTOMIZATION, type ApartmentTheme } from '../config/customization';
 import { INTERACT_RADIUS, MINUTES_PER_SECOND, PLAYER_SPEED, TILE_SIZE } from '../config/constants';
 import { bakeAllAssets, type BakedAssets, type FacingDir } from '../gfx/pixelBaker';
-import type { CharacterCustomization, GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
+import type { CarKind, CharacterCustomization, GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
 import { createApartmentZone } from '../zones/apartment';
 import { createStreetZone } from '../zones/street';
 import { AtmosphereSystem } from './atmosphere';
@@ -23,6 +23,16 @@ interface StreetNpc {
   animTime: number;
 }
 
+interface TrafficCar {
+  kind: CarKind;
+  sprite: Sprite;
+  emissive: Sprite;
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  speed: number;
+}
+
 export class NeonGameEngine {
   private app!: Application;
   private assets!: BakedAssets;
@@ -40,17 +50,24 @@ export class NeonGameEngine {
   private audio = new SynthAudio();
   private flickerSprites: Array<{ sprite: Sprite; phase: number; speed: number }> = [];
   private npcs: StreetNpc[] = [];
+  private cars: TrafficCar[] = [];
 
   private zones: Record<ZoneId, ZoneData>;
   private currentZone: ZoneData;
   private playerSprite!: Sprite;
-  private playerPos: GridPoint = { x: 3, y: 4 };
+  private playerPos: GridPoint = { x: 4, y: 4 };
   private facing: FacingDir = 'se';
   private path: GridPoint[] = [];
   private joystickVec = { x: 0, y: 0 };
   private animTime = 0;
   private stepCooldown = 0;
   private flickerTime = 0;
+
+  // Pinch-to-zoom state
+  private zoom = 2;
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private pinchStartDist = 0;
+  private pinchStartZoom = 2;
 
   private state: GameState;
   private onStateChange: (state: GameState) => void;
@@ -74,7 +91,8 @@ export class NeonGameEngine {
       timeMinutes: 20 * 60 + 30,
       activePrompt: null,
       toast: null,
-      customization: { ...DEFAULT_CUSTOMIZATION }
+      customization: { ...DEFAULT_CUSTOMIZATION },
+      zoom: this.zoom
     };
   }
 
@@ -94,7 +112,7 @@ export class NeonGameEngine {
 
     this.entityLayer.sortableChildren = true;
     this.emissiveLayer.blendMode = 'add';
-    this.worldContainer.scale.set(2);
+    this.worldContainer.scale.set(this.zoom);
 
     this.worldContainer.addChild(this.floorLayer);
     this.worldContainer.addChild(this.decalLayer);
@@ -105,37 +123,91 @@ export class NeonGameEngine {
     this.atmosphere.mount(this.worldContainer, this.app.stage);
     this.app.stage.addChild(this.nightOverlay);
 
-    this.app.stage.eventMode = 'static';
-    this.app.stage.hitArea = this.app.screen;
-    this.app.stage.on('pointerdown', (e) => {
-      this.audio.unlock();
-      const localX = (e.global.x - this.worldContainer.x) / this.worldContainer.scale.x;
-      const localY = (e.global.y - this.worldContainer.y) / this.worldContainer.scale.y;
-      const gp = isoToGrid(localX, localY);
-      const tx = Math.floor(gp.x);
-      const ty = Math.floor(gp.y);
-
-      if (tx < 0 || ty < 0 || tx >= this.currentZone.width || ty >= this.currentZone.height) {
-        return;
-      }
-
-      const cell = this.currentZone.cells[ty][tx];
-      if (cell.interactable && distanceGrid(this.playerPos.x, this.playerPos.y, tx, ty) <= INTERACT_RADIUS + 0.6) {
-        this.performInteraction(cell.interactable);
-        return;
-      }
-
-      if (!cell.solid) {
-        this.path = findPath(this.currentZone, this.playerPos, { x: tx, y: ty });
-      }
-    });
-
+    this.setupInput(mount);
     this.loadZone(this.state.zoneId, this.playerPos);
     this.emitState();
 
     this.app.ticker.add((ticker) => {
       this.update(ticker.deltaMS / 1000);
     });
+  }
+
+  private setupInput(mount: HTMLElement): void {
+    mount.style.touchAction = 'none';
+
+    mount.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.25 : 0.25;
+        this.setZoom(this.zoom + delta);
+      },
+      { passive: false }
+    );
+
+    mount.addEventListener('pointerdown', (e) => {
+      this.audio.unlock();
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        this.pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        this.pinchStartZoom = this.zoom;
+        return;
+      }
+
+      if (this.activePointers.size === 1) {
+        const rect = mount.getBoundingClientRect();
+        const gxPx = e.clientX - rect.left;
+        const gyPx = e.clientY - rect.top;
+        const localX = (gxPx - this.worldContainer.x) / this.zoom;
+        const localY = (gyPx - this.worldContainer.y) / this.zoom;
+        const gp = isoToGrid(localX, localY);
+        const tx = Math.floor(gp.x);
+        const ty = Math.floor(gp.y);
+
+        if (tx < 0 || ty < 0 || tx >= this.currentZone.width || ty >= this.currentZone.height) {
+          return;
+        }
+
+        const cell = this.currentZone.cells[ty][tx];
+        if (cell.interactable && distanceGrid(this.playerPos.x, this.playerPos.y, tx, ty) <= INTERACT_RADIUS + 0.6) {
+          this.performInteraction(cell.interactable);
+          return;
+        }
+
+        if (!cell.solid) {
+          this.path = findPath(this.currentZone, this.playerPos, { x: tx, y: ty });
+        }
+      }
+    });
+
+    mount.addEventListener('pointermove', (e) => {
+      if (!this.activePointers.has(e.pointerId)) return;
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size === 2 && this.pinchStartDist > 0) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        this.setZoom(this.pinchStartZoom * (dist / this.pinchStartDist));
+      }
+    });
+
+    const releasePointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) {
+        this.pinchStartDist = 0;
+      }
+    };
+    mount.addEventListener('pointerup', releasePointer);
+    mount.addEventListener('pointercancel', releasePointer);
+  }
+
+  public setZoom(next: number): void {
+    this.zoom = Math.max(1.25, Math.min(3.5, Number(next.toFixed(2))));
+    this.worldContainer.scale.set(this.zoom);
+    this.state.zoom = this.zoom;
+    this.emitState();
   }
 
   public getApartmentThemeId(): string {
@@ -221,11 +293,12 @@ export class NeonGameEngine {
     }
   }
 
-  private spawnStreetNpcs(): void {
+  private spawnStreetNpcsAndCars(): void {
     this.npcs = [];
+    this.cars = [];
     if (this.currentZone.id !== 'street') return;
 
-    const presets: Array<{ config: CharacterCustomization; y: number; minX: number; maxX: number; speed: number }> = [
+    const npcConfigs: Array<{ config: CharacterCustomization; y: number; minX: number; maxX: number; speed: number }> = [
       {
         config: {
           skinTone: '#d9a482',
@@ -238,8 +311,8 @@ export class NeonGameEngine {
         },
         y: 2.35,
         minX: 2.5,
-        maxX: 8.2,
-        speed: 1.05
+        maxX: 9.2,
+        speed: 1.0
       },
       {
         config: {
@@ -251,14 +324,14 @@ export class NeonGameEngine {
           pantsColor: '#1c2236',
           hairStyle: 'mohawk'
         },
-        y: 4.15,
+        y: 2.65,
         minX: 3.0,
-        maxX: 8.6,
-        speed: 1.35
+        maxX: 9.5,
+        speed: 1.25
       }
     ];
 
-    for (const p of presets) {
+    for (const p of npcConfigs) {
       const sprites = this.assets.bakePlayerSprites(p.config);
       const sprite = new Sprite(sprites.se[0]);
       sprite.anchor.set(0.5, 0.9);
@@ -273,6 +346,34 @@ export class NeonGameEngine {
         dir: Math.random() > 0.5 ? 1 : -1,
         speed: p.speed,
         animTime: Math.random() * 10
+      });
+    }
+
+    const carSpecs: Array<{ kind: CarKind; y: number; dir: 1 | -1; speed: number; startX: number }> = [
+      { kind: 'car_taxi', y: 4.3, dir: 1, speed: 2.8, startX: 1.5 },
+      { kind: 'car_cyber', y: 7.4, dir: -1, speed: 3.5, startX: 8.5 }
+    ];
+
+    for (const c of carSpecs) {
+      const baked = this.assets.cars[c.kind];
+      const sprite = new Sprite(baked.tex);
+      sprite.anchor.set(0.5, 0.65);
+      sprite.scale.x = c.dir;
+      this.entityLayer.addChild(sprite);
+
+      const emissive = new Sprite(baked.emissive);
+      emissive.anchor.set(0.5, 0.65);
+      emissive.scale.x = c.dir;
+      this.emissiveLayer.addChild(emissive);
+
+      this.cars.push({
+        kind: c.kind,
+        sprite,
+        emissive,
+        x: c.startX,
+        y: c.y,
+        dir: c.dir,
+        speed: c.speed
       });
     }
   }
@@ -335,7 +436,7 @@ export class NeonGameEngine {
       this.decalLayer.addChild(sprite);
     }
 
-    this.spawnStreetNpcs();
+    this.spawnStreetNpcsAndCars();
 
     this.playerSprite = new Sprite(this.playerSprites[this.facing][0]);
     this.playerSprite.anchor.set(0.5, 0.9);
@@ -361,7 +462,7 @@ export class NeonGameEngine {
     }
   }
 
-  private updateNpcs(dt: number): void {
+  private updateNpcsAndCars(dt: number): void {
     for (const npc of this.npcs) {
       npc.x += npc.dir * npc.speed * dt;
       if (npc.x >= npc.maxX) {
@@ -378,6 +479,19 @@ export class NeonGameEngine {
       const pos = gridToIso(npc.x, npc.y);
       npc.sprite.position.set(Math.round(pos.x + TILE_SIZE / 2), Math.round(pos.y + TILE_SIZE / 2));
       npc.sprite.zIndex = npc.y + 0.5;
+    }
+
+    for (const car of this.cars) {
+      car.x += car.dir * car.speed * dt;
+      if (car.dir > 0 && car.x > this.currentZone.width + 1.5) car.x = -1.5;
+      if (car.dir < 0 && car.x < -1.5) car.x = this.currentZone.width + 1.5;
+
+      const pos = gridToIso(car.x, car.y);
+      const px = Math.round(pos.x + TILE_SIZE / 2);
+      const py = Math.round(pos.y + TILE_SIZE / 2);
+      car.sprite.position.set(px, py);
+      car.sprite.zIndex = car.y + 0.48;
+      car.emissive.position.set(px, py);
     }
   }
 
@@ -427,7 +541,7 @@ export class NeonGameEngine {
       this.stepCooldown = 0.05;
     }
 
-    this.updateNpcs(dt);
+    this.updateNpcsAndCars(dt);
     this.syncPlayerSprite();
     this.updateCamera();
     this.updateLighting(dt);
@@ -446,9 +560,8 @@ export class NeonGameEngine {
 
   private updateCamera(): void {
     const pos = gridToIso(this.playerPos.x, this.playerPos.y);
-    const scale = this.worldContainer.scale.x;
-    const targetX = this.app.screen.width / 2 - (pos.x + TILE_SIZE / 2) * scale;
-    const targetY = this.app.screen.height / 2 - (pos.y + TILE_SIZE / 2) * scale;
+    const targetX = this.app.screen.width / 2 - (pos.x + TILE_SIZE / 2) * this.zoom;
+    const targetY = this.app.screen.height / 2 - (pos.y + TILE_SIZE / 2) * this.zoom;
     this.worldContainer.x += (targetX - this.worldContainer.x) * 0.14;
     this.worldContainer.y += (targetY - this.worldContainer.y) * 0.14;
     this.worldContainer.x = Math.round(this.worldContainer.x);
