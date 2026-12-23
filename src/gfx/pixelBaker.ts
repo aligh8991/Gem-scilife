@@ -1,7 +1,7 @@
 import { Texture } from 'pixi.js';
 import { PALETTE, rampHex } from '../config/palette';
 import { TILE_H, TILE_W } from '../config/constants';
-import type { PropKind, TileKind } from '../types';
+import type { CharacterCustomization, DecalKind, PropKind, TileKind } from '../types';
 
 export type FacingDir = 'se' | 'sw' | 'ne' | 'nw';
 
@@ -174,6 +174,11 @@ function drawIsoDecalRight(
   fillPoly(ctx, [a, b, c, d], color);
 }
 
+function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+}
+
 function bakeTile(kind: TileKind): Texture {
   const [canvas, ctx] = createCanvas(TILE_W, TILE_H);
   const cx = TILE_W / 2;
@@ -250,18 +255,74 @@ function bakeTile(kind: TileKind): Texture {
   return toNearestTexture(canvas);
 }
 
+function bakeDecal(kind: DecalKind): Texture {
+  const w = 96;
+  const h = 48;
+  const [canvas, ctx] = createCanvas(w, h);
+  const cx = w / 2;
+  const cy = h / 2;
+
+  switch (kind) {
+    case 'rug_shadow':
+      fillPoly(ctx, [[cx, 8], [cx + 42, cy], [cx, 40], [cx - 42, cy]], 'rgba(10, 8, 24, 0.35)');
+      break;
+    case 'cable_strip':
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(16, 28, 64, 3);
+      ctx.fillStyle = PALETTE.neonCyan;
+      ctx.fillRect(20, 29, 24, 1);
+      ctx.fillStyle = PALETTE.neonPink;
+      ctx.fillRect(48, 29, 22, 1);
+      break;
+    case 'neon_spill_cyan':
+      fillPoly(ctx, [[cx, 10], [cx + 36, cy], [cx, 38], [cx - 36, cy]], 'rgba(0, 240, 255, 0.14)');
+      break;
+    case 'neon_spill_pink':
+      fillPoly(ctx, [[cx, 10], [cx + 36, cy], [cx, 38], [cx - 36, cy]], 'rgba(255, 0, 127, 0.15)');
+      break;
+    case 'neon_spill_yellow':
+      fillPoly(ctx, [[cx, 10], [cx + 36, cy], [cx, 38], [cx - 36, cy]], 'rgba(252, 238, 10, 0.14)');
+      break;
+    case 'puddle_ripple':
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 22, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'trash_bag':
+      ctx.fillStyle = '#1b2033';
+      ctx.fillRect(cx - 8, cy - 4, 16, 10);
+      ctx.fillStyle = '#364166';
+      ctx.fillRect(cx - 6, cy - 3, 6, 4);
+      break;
+    case 'flyer_scatter':
+      ctx.fillStyle = '#fcee0a';
+      ctx.fillRect(cx - 10, cy - 2, 5, 3);
+      ctx.fillStyle = '#00f0ff';
+      ctx.fillRect(cx + 3, cy + 1, 6, 3);
+      ctx.fillStyle = '#ff007f';
+      ctx.fillRect(cx - 2, cy - 5, 4, 3);
+      break;
+  }
+
+  return toNearestTexture(canvas);
+}
+
 export interface BakedAssets {
   tiles: Record<TileKind, Texture>;
   props: Record<PropKind, Texture>;
   emissives: Partial<Record<PropKind, Texture>>;
-  playerFrames: Record<FacingDir, [Texture, Texture, Texture]>;
+  decals: Record<DecalKind, Texture>;
+  bakePlayerSprites: (config: CharacterCustomization) => Record<FacingDir, [Texture, Texture, Texture]>;
 }
 
 function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
-  const w = 64;
-  const h = 96;
+  // Oversized 96x128 canvas so awnings, hanging lanterns, and lamp halos break the 1-tile box
+  const w = 96;
+  const h = 128;
   const cx = w / 2;
-  const baseY = h - 4;
+  const baseY = h - 14;
   const [canvas, ctx] = createCanvas(w, h);
   const [eCanvas, eCtx] = createCanvas(w, h);
   let hasEmissive = false;
@@ -318,7 +379,7 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
     }
 
     case 'wall_street': {
-      drawIsoPrism(ctx, cx, baseY, -16, 16, -16, -6, 0, 56, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
+      drawIsoPrism(ctx, cx, baseY, -16, 16, -16, -6, 0, 58, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
       drawIsoDecalLeft(ctx, eCtx, cx, baseY, -12, 12, -6, 0, 26, '#141925');
       for (let z = 3; z < 25; z += 4) {
         drawIsoDecalLeft(ctx, eCtx, cx, baseY, -12, 12, -6, z, z + 1, '#263046');
@@ -332,12 +393,7 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
     case 'bed': {
       fillPoly(
         ctx,
-        [
-          isoProj(cx, baseY, -14, -14, 0),
-          isoProj(cx, baseY, 15, -14, 0),
-          isoProj(cx, baseY, 15, 15, 0),
-          isoProj(cx, baseY, -14, 15, 0)
-        ],
+        [isoProj(cx, baseY, -15, -15, 0), isoProj(cx, baseY, 16, -15, 0), isoProj(cx, baseY, 16, 16, 0), isoProj(cx, baseY, -15, 16, 0)],
         'rgba(8, 7, 20, 0.45)'
       );
       drawIsoPrism(ctx, cx, baseY, -13, 13, -14, 14, 0, 5, PALETTE.bedFrame, PALETTE.metalDark, PALETTE.ink);
@@ -385,13 +441,14 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
     }
 
     case 'ramen_stall': {
+      // Overhanging canopy extending beyond the 1-tile footprint
       drawIsoPrism(ctx, cx, baseY, -15, 15, -10, 10, 0, 16, PALETTE.woodWarm, rampHex(PALETTE.woodWarm, -0.25), rampHex(PALETTE.woodWarm, -0.45));
       glowLeft(-14, 14, 10, 11, 13, PALETTE.neonAmber, 0.65);
       drawIsoPrism(ctx, cx, baseY, -14, -12, -9, -7, 16, 38, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
       drawIsoPrism(ctx, cx, baseY, 12, 14, -9, -7, 16, 38, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
-      drawIsoPrism(ctx, cx, baseY, -16, 16, -11, 12, 36, 42, PALETTE.neonPink, rampHex(PALETTE.neonPink, -0.3), PALETTE.aptRugA);
-      glowLeft(-10, -7, 12, 29, 35, PALETTE.neonAmber, 0.85);
-      glowLeft(7, 10, 12, 29, 35, PALETTE.neonAmber, 0.85);
+      drawIsoPrism(ctx, cx, baseY, -24, 24, -14, 18, 36, 44, PALETTE.neonPink, rampHex(PALETTE.neonPink, -0.3), PALETTE.aptRugA);
+      glowLeft(-18, -12, 18, 28, 35, PALETTE.neonAmber, 0.85);
+      glowLeft(12, 18, 18, 28, 35, PALETTE.neonAmber, 0.85);
       drawIsoPrism(ctx, cx, baseY, -4, 4, 2, 8, 16, 19, PALETTE.crosswalk, '#94a3b8', '#64748b');
       glowLeft(-2, 2, 8, 18, 19, PALETTE.neonYellow, 0.6);
       drawIsoPrism(ctx, cx, baseY, -10, -6, 12, 15, 0, 7, PALETTE.metalLight, PALETTE.metalDark, PALETTE.ink);
@@ -416,25 +473,25 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
     case 'streetlamp': {
       drawIsoPrism(ctx, cx, baseY, -4, 4, -4, 4, 0, 5, PALETTE.metalMid, PALETTE.metalDark, PALETTE.ink);
       ctx.fillStyle = PALETTE.metalDark;
-      ctx.fillRect(cx - 2, baseY - 72, 4, 58);
+      ctx.fillRect(cx - 2, baseY - 76, 4, 62);
       ctx.fillStyle = PALETTE.metalLight;
-      ctx.fillRect(cx - 1, baseY - 72, 1, 58);
+      ctx.fillRect(cx - 1, baseY - 76, 1, 62);
       ctx.fillStyle = PALETTE.metalMid;
-      ctx.fillRect(cx - 2, baseY - 72, 16, 3);
+      ctx.fillRect(cx - 2, baseY - 76, 18, 3);
       ctx.fillStyle = PALETTE.neonYellow;
-      ctx.fillRect(cx + 8, baseY - 69, 6, 3);
+      ctx.fillRect(cx + 9, baseY - 73, 7, 3);
       hasEmissive = true;
       eCtx.fillStyle = PALETTE.neonYellow;
       eCtx.globalAlpha = 0.85;
-      eCtx.fillRect(cx + 6, baseY - 71, 10, 7);
+      eCtx.fillRect(cx + 7, baseY - 75, 12, 7);
       eCtx.globalAlpha = 0.22;
       fillPoly(
         eCtx,
         [
-          [cx + 8, baseY - 66],
-          [cx + 14, baseY - 66],
-          [cx + 30, baseY - 10],
-          [cx - 8, baseY - 10]
+          [cx + 8, baseY - 68],
+          [cx + 18, baseY - 68],
+          [cx + 42, baseY + 6],
+          [cx - 18, baseY + 6]
         ],
         PALETTE.neonYellow
       );
@@ -444,22 +501,22 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
     case 'holo_sign': {
       drawIsoPrism(ctx, cx, baseY, -5, 5, -5, 5, 0, 6, PALETTE.metalDark, PALETTE.ink, PALETTE.ink);
       ctx.fillStyle = PALETTE.metalMid;
-      ctx.fillRect(cx - 2, baseY - 46, 4, 34);
+      ctx.fillRect(cx - 2, baseY - 50, 4, 38);
       ctx.fillStyle = PALETTE.neonPink;
-      ctx.fillRect(cx - 18, baseY - 70, 36, 22);
-      for (let sy = 0; sy < 22; sy += 2) {
+      ctx.fillRect(cx - 26, baseY - 78, 52, 28);
+      for (let sy = 0; sy < 28; sy += 2) {
         ctx.fillStyle = 'rgba(16, 14, 32, 0.38)';
-        ctx.fillRect(cx - 18, baseY - 70 + sy, 36, 1);
+        ctx.fillRect(cx - 26, baseY - 78 + sy, 52, 1);
       }
       ctx.fillStyle = PALETTE.neonCyan;
-      ctx.fillRect(cx - 14, baseY - 64, 28, 3);
-      ctx.fillRect(cx - 10, baseY - 56, 20, 3);
+      ctx.fillRect(cx - 20, baseY - 70, 40, 4);
+      ctx.fillRect(cx - 14, baseY - 60, 28, 3);
       hasEmissive = true;
       eCtx.globalAlpha = 0.65;
       eCtx.fillStyle = PALETTE.neonPink;
-      eCtx.fillRect(cx - 20, baseY - 72, 40, 26);
+      eCtx.fillRect(cx - 30, baseY - 82, 60, 36);
       eCtx.fillStyle = PALETTE.neonCyan;
-      eCtx.fillRect(cx - 14, baseY - 64, 28, 3);
+      eCtx.fillRect(cx - 20, baseY - 70, 40, 4);
       break;
     }
   }
@@ -470,9 +527,19 @@ function bakeProp(kind: PropKind): { tex: Texture; emissive?: Texture } {
   };
 }
 
-function bakePlayerFrame(dir: FacingDir, stepOffset: number, bobOffset: number): Texture {
+/**
+ * Stardew-proportioned cyberpunk character sprite (24x36 crisp pixel art):
+ * expressive rounded head, layered hair styles, shaded collar/jacket,
+ * glowing cyber-visor, hip/boot silhouette, and customizable palette.
+ */
+function bakePlayerFrame(
+  config: CharacterCustomization,
+  dir: FacingDir,
+  stepOffset: number,
+  bobOffset: number
+): Texture {
   const w = 32;
-  const h = 48;
+  const h = 44;
   const [canvas, ctx] = createCanvas(w, h);
   const cx = 16;
   const isBack = dir === 'ne' || dir === 'nw';
@@ -484,84 +551,100 @@ function bakePlayerFrame(dir: FacingDir, stepOffset: number, bobOffset: number):
     ctx.scale(-1, 1);
   }
 
-  // Soft oval ground shadow
-  for (let sy = 0; sy < 6; sy++) {
-    for (let sx = 0; sx < 18; sx++) {
-      const dx = (sx - 8.5) / 8.5;
-      const dy = (sy - 2.5) / 2.5;
-      if (dx * dx + dy * dy <= 1) {
-        ctx.fillStyle = 'rgba(16, 14, 32, 0.45)';
-        ctx.fillRect(cx - 9 + sx, 40 + sy, 1, 1);
-      }
-    }
-  }
+  // Contact shadow
+  ctx.fillStyle = 'rgba(16, 14, 32, 0.45)';
+  ctx.fillRect(cx - 7, 37, 14, 4);
 
-  // Boots + neon heel accents
+  // Boots (Stardew-style sturdy ankle boots with cyber trim)
+  const lFootY = 33 + stepOffset;
+  const rFootY = 33 - stepOffset;
   ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(cx - 7, 36 + stepOffset, 6, 6);
-  ctx.fillRect(cx + 1, 36 - stepOffset, 6, 6);
-  ctx.fillStyle = PALETTE.boots;
-  ctx.fillRect(cx - 6, 37 + stepOffset, 4, 3);
-  ctx.fillRect(cx + 2, 37 - stepOffset, 4, 3);
-  ctx.fillStyle = PALETTE.neonCyan;
-  ctx.fillRect(cx - 6, 40 + stepOffset, 4, 1);
-  ctx.fillRect(cx + 2, 40 - stepOffset, 4, 1);
+  ctx.fillRect(cx - 6, lFootY, 5, 5);
+  ctx.fillRect(cx + 1, rFootY, 5, 5);
+  ctx.fillStyle = rampHex(config.pantsColor, -0.35);
+  ctx.fillRect(cx - 5, lFootY + 1, 3, 3);
+  ctx.fillRect(cx + 2, rFootY + 1, 3, 3);
+  px(ctx, cx - 5, lFootY + 3, config.accentColor);
+  px(ctx, cx + 4, rFootY + 3, config.accentColor);
 
-  // Tech-pants
-  ctx.fillStyle = PALETTE.pants;
-  ctx.fillRect(cx - 6, 26 + bobOffset, 5, 11);
-  ctx.fillRect(cx + 1, 26 + bobOffset, 5, 11);
-  ctx.fillStyle = rampHex(PALETTE.pants, 0.28);
-  ctx.fillRect(cx - 5, 27 + bobOffset, 2, 8);
-  ctx.fillRect(cx + 2, 27 + bobOffset, 2, 8);
+  // Pants
+  ctx.fillStyle = config.pantsColor;
+  ctx.fillRect(cx - 5, 27 + bobOffset, 4, 7);
+  ctx.fillRect(cx + 1, 27 + bobOffset, 4, 7);
+  px(ctx, cx - 4, 28 + bobOffset, rampHex(config.pantsColor, 0.25));
 
-  // Samurai jacket with shoulder sway
-  const torsoY = 14 + bobOffset;
+  // Jacket torso with shoulder puff & collar (Stardew silhouette)
+  const ty = 18 + bobOffset;
   ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(cx - 9, torsoY - 1, 18, 15);
-  ctx.fillStyle = PALETTE.jacket;
-  ctx.fillRect(cx - 8, torsoY, 16, 13);
-  ctx.fillStyle = PALETTE.jacketShade;
-  ctx.fillRect(cx - 8, torsoY + 8, 16, 5);
-  ctx.fillStyle = PALETTE.neonCyan;
-  ctx.fillRect(cx - 4, torsoY, 8, 2);
+  ctx.fillRect(cx - 8, ty - 1, 16, 11);
+  ctx.fillStyle = config.jacketColor;
+  ctx.fillRect(cx - 7, ty, 14, 9);
+  ctx.fillStyle = rampHex(config.jacketColor, -0.3);
+  ctx.fillRect(cx - 7, ty + 6, 14, 3);
+  // Arms
+  ctx.fillStyle = rampHex(config.jacketColor, -0.15);
+  ctx.fillRect(cx - 8, ty + 2, 2, 6);
+  ctx.fillRect(cx + 6, ty + 2, 2, 6);
+  // Cyber collar / stripe
   if (!isBack) {
-    ctx.fillRect(cx - 2, torsoY + 3, 4, 8);
+    ctx.fillStyle = config.accentColor;
+    ctx.fillRect(cx - 2, ty + 1, 4, 6);
     ctx.fillStyle = PALETTE.ink;
-    ctx.fillRect(cx - 1, torsoY + 3, 2, 8);
+    ctx.fillRect(cx - 1, ty + 2, 2, 5);
   } else {
-    // Back cyber-spine conduit
-    ctx.fillStyle = PALETTE.neonPink;
-    ctx.fillRect(cx - 1, torsoY + 3, 2, 8);
+    ctx.fillStyle = config.accentColor;
+    ctx.fillRect(cx - 1, ty + 2, 2, 5);
   }
-  ctx.fillStyle = '#fff5b8';
-  ctx.fillRect(cx - 8, torsoY, 16, 1);
 
-  // Head
-  const headY = 6 + bobOffset;
+  // Rounded Stardew-proportioned head
+  const hy = 7 + bobOffset;
   ctx.fillStyle = PALETTE.ink;
-  ctx.fillRect(cx - 6, headY - 1, 12, 10);
-  ctx.fillStyle = isBack ? PALETTE.hair : PALETTE.skin;
-  ctx.fillRect(cx - 5, headY, 10, 8);
+  ctx.fillRect(cx - 6, hy, 12, 11);
+  px(ctx, cx - 5, hy, PALETTE.ink);
+  px(ctx, cx + 4, hy, PALETTE.ink);
+  px(ctx, cx - 5, hy + 10, PALETTE.ink);
+  px(ctx, cx + 4, hy + 10, PALETTE.ink);
+
+  ctx.fillStyle = isBack ? config.hairColor : config.skinTone;
+  ctx.fillRect(cx - 5, hy + 1, 10, 9);
 
   if (!isBack) {
-    ctx.fillStyle = rampHex(PALETTE.skin, -0.2);
-    ctx.fillRect(cx + 2, headY, 3, 8);
-    ctx.fillStyle = PALETTE.hair;
-    ctx.fillRect(cx - 6, headY - 3, 12, 5);
-    ctx.fillRect(cx - 6, headY + 1, 3, 5);
-    ctx.fillStyle = '#a0fbff';
-    ctx.fillRect(cx - 5, headY - 3, 6, 2);
-    ctx.fillStyle = PALETTE.neonPink;
-    ctx.fillRect(cx - 4, headY + 3, 8, 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 3, headY + 3, 2, 1);
+    // Cheek / jaw shading
+    ctx.fillStyle = rampHex(config.skinTone, -0.22);
+    ctx.fillRect(cx + 2, hy + 4, 3, 5);
+    // Warm cheek blush
+    px(ctx, cx - 4, hy + 7, rampHex(config.accentColor, 0.25));
+    // Eyes + glowing cyber-visor
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillRect(cx - 3, hy + 5, 2, 2);
+    ctx.fillRect(cx + 2, hy + 5, 2, 2);
+    ctx.fillStyle = config.visorColor;
+    ctx.fillRect(cx - 4, hy + 4, 8, 1);
+    px(ctx, cx - 3, hy + 4, '#ffffff');
   } else {
-    ctx.fillStyle = rampHex(PALETTE.hair, -0.25);
-    ctx.fillRect(cx - 5, headY, 10, 8);
-    ctx.fillStyle = PALETTE.hair;
-    ctx.fillRect(cx - 6, headY - 3, 12, 6);
+    ctx.fillStyle = rampHex(config.hairColor, -0.25);
+    ctx.fillRect(cx - 5, hy + 1, 10, 9);
   }
+
+  // Layered hair styles
+  ctx.fillStyle = config.hairColor;
+  ctx.fillRect(cx - 6, hy - 2, 12, 4);
+  if (config.hairStyle === 'spikes') {
+    px(ctx, cx - 5, hy - 4, config.hairColor);
+    px(ctx, cx - 1, hy - 5, config.hairColor);
+    px(ctx, cx + 3, hy - 4, config.hairColor);
+    ctx.fillRect(cx - 6, hy + 1, 2, 5);
+  } else if (config.hairStyle === 'mohawk') {
+    ctx.fillRect(cx - 2, hy - 5, 4, 4);
+    ctx.fillStyle = config.accentColor;
+    ctx.fillRect(cx - 1, hy - 5, 2, 3);
+  } else {
+    // bob
+    ctx.fillRect(cx - 6, hy + 1, 2, 7);
+    ctx.fillRect(cx + 4, hy + 1, 2, 7);
+  }
+  ctx.fillStyle = rampHex(config.hairColor, 0.35);
+  ctx.fillRect(cx - 4, hy - 2, 5, 1);
 
   ctx.restore();
   return toNearestTexture(canvas);
@@ -592,6 +675,16 @@ export function bakeAllAssets(): BakedAssets {
     'streetlamp',
     'holo_sign'
   ];
+  const decalKinds: DecalKind[] = [
+    'rug_shadow',
+    'cable_strip',
+    'neon_spill_cyan',
+    'neon_spill_pink',
+    'neon_spill_yellow',
+    'puddle_ripple',
+    'trash_bag',
+    'flyer_scatter'
+  ];
 
   const tiles = {} as Record<TileKind, Texture>;
   for (const k of tileKinds) tiles[k] = bakeTile(k);
@@ -604,15 +697,21 @@ export function bakeAllAssets(): BakedAssets {
     if (baked.emissive) emissives[k] = baked.emissive;
   }
 
-  const dirs: FacingDir[] = ['se', 'sw', 'ne', 'nw'];
-  const playerFrames = {} as Record<FacingDir, [Texture, Texture, Texture]>;
-  for (const d of dirs) {
-    playerFrames[d] = [
-      bakePlayerFrame(d, 0, 0),
-      bakePlayerFrame(d, 2, -1),
-      bakePlayerFrame(d, -2, -1)
-    ];
-  }
+  const decals = {} as Record<DecalKind, Texture>;
+  for (const k of decalKinds) decals[k] = bakeDecal(k);
 
-  return { tiles, props, emissives, playerFrames };
+  const dirs: FacingDir[] = ['se', 'sw', 'ne', 'nw'];
+  const bakePlayerSprites = (config: CharacterCustomization) => {
+    const out = {} as Record<FacingDir, [Texture, Texture, Texture]>;
+    for (const d of dirs) {
+      out[d] = [
+        bakePlayerFrame(config, d, 0, 0),
+        bakePlayerFrame(config, d, 2, -1),
+        bakePlayerFrame(config, d, -2, -1)
+      ];
+    }
+    return out;
+  };
+
+  return { tiles, props, emissives, decals, bakePlayerSprites };
 }
