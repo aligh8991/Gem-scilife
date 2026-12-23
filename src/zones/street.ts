@@ -1,15 +1,15 @@
 import type { TileCell, ZoneData } from '../types';
 
 export function createStreetZone(): ZoneData {
-  const width = 10;
+  const width = 11;
   const height = 10;
   const cells: TileCell[][] = [];
 
   for (let y = 0; y < height; y++) {
     const row: TileCell[] = [];
     for (let x = 0; x < width; x++) {
-      const isSidewalk = y <= 2 || x <= 1;
-      const isCrosswalk = !isSidewalk && y === 5 && x >= 3 && x <= 7;
+      const isSidewalk = y <= 2;
+      const isCrosswalk = !isSidewalk && y === 6 && x >= 4 && x <= 7;
       row.push({
         x,
         y,
@@ -36,7 +36,7 @@ export function createStreetZone(): ZoneData {
     creditsDelta: 0,
     minutesCost: 10,
     targetZone: 'apartment',
-    targetSpawn: { x: 6, y: 1 }
+    targetSpawn: { x: 7, y: 1 }
   };
 
   cells[1][5].prop = 'ramen_stall';
@@ -51,9 +51,9 @@ export function createStreetZone(): ZoneData {
     minutesCost: 45
   };
 
-  cells[1][8].prop = 'vending';
-  cells[1][8].solid = true;
-  cells[1][8].interactable = {
+  cells[1][9].prop = 'vending';
+  cells[1][9].solid = true;
+  cells[1][9].interactable = {
     id: 'vending',
     label: 'NI-COLA VENDING',
     description: 'Grab a cold energy drink.',
@@ -66,27 +66,26 @@ export function createStreetZone(): ZoneData {
   cells[2][1].prop = 'streetlamp';
   cells[2][1].solid = true;
 
-  cells[6][1].prop = 'holo_sign';
-  cells[6][1].solid = true;
-
   cells[2][7].prop = 'streetlamp';
   cells[2][7].solid = true;
+
+  cells[8][1].prop = 'holo_sign';
+  cells[8][1].solid = true;
 
   return {
     id: 'street',
     name: 'NEON STREET DISTRICT',
     width,
     height,
-    spawn: { x: 2, y: 2 },
+    spawn: { x: 2, y: 3 },
     cells,
     decals: [
-      { kind: 'neon_spill_pink', x: 5.0, y: 2.6, alpha: 0.65 },
-      { kind: 'neon_spill_yellow', x: 2.2, y: 3.1, alpha: 0.6 },
-      { kind: 'neon_spill_yellow', x: 7.2, y: 3.1, alpha: 0.6 },
-      { kind: 'puddle_ripple', x: 4.5, y: 6.5, alpha: 0.65 },
-      { kind: 'puddle_ripple', x: 6.8, y: 7.8, alpha: 0.55 },
-      { kind: 'trash_bag', x: 1.5, y: 8.6, alpha: 0.9 },
-      { kind: 'flyer_scatter', x: 5.5, y: 5.2, alpha: 0.75 }
+      { kind: 'neon_spill_pink', x: 5, y: 2, alpha: 0.6 },
+      { kind: 'neon_spill_yellow', x: 2, y: 3, alpha: 0.55 },
+      { kind: 'puddle_ripple', x: 4, y: 5, alpha: 0.65 },
+      { kind: 'puddle_ripple', x: 8, y: 7, alpha: 0.55 },
+      { kind: 'trash_bag', x: 1, y: 2, alpha: 0.85 },
+      { kind: 'flyer_scatter', x: 6, y: 6, alpha: 0.7 }
     ]
   };
 }

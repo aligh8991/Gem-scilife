@@ -1,14 +1,14 @@
 import type { TileCell, ZoneData } from '../types';
 
 export function createApartmentZone(): ZoneData {
-  const width = 8;
+  const width = 9;
   const height = 8;
   const cells: TileCell[][] = [];
 
   for (let y = 0; y < height; y++) {
     const row: TileCell[] = [];
     for (let x = 0; x < width; x++) {
-      const isRug = x >= 2 && x <= 5 && y >= 3 && y <= 6;
+      const isRug = x >= 3 && x <= 5 && y >= 3 && y <= 5;
       row.push({
         x,
         y,
@@ -19,19 +19,25 @@ export function createApartmentZone(): ZoneData {
     cells.push(row);
   }
 
-  cells[0][0].prop = 'wall_apt_corner';
+  // Enclosing walls (top, left, and properly oriented right wall)
+  cells[0][0].prop = 'wall_apt_corner_tl';
   cells[0][0].solid = true;
+  cells[0][width - 1].prop = 'wall_apt_corner_tr';
+  cells[0][width - 1].solid = true;
 
-  for (let x = 1; x < width; x++) {
-    cells[0][x].prop = x === 3 || x === 4 ? 'wall_window' : 'wall_apt';
+  for (let x = 1; x < width - 1; x++) {
+    cells[0][x].prop = x === 3 || x === 5 ? 'wall_window' : 'wall_apt_top';
     cells[0][x].solid = true;
   }
 
   for (let y = 1; y < height; y++) {
     cells[y][0].prop = 'wall_apt_left';
     cells[y][0].solid = true;
+    cells[y][width - 1].prop = 'wall_apt_right';
+    cells[y][width - 1].solid = true;
   }
 
+  // Bed tucked cleanly in back-left sleeping nook
   cells[2][1].prop = 'bed';
   cells[2][1].solid = true;
   cells[2][1].interactable = {
@@ -44,6 +50,7 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 360
   };
 
+  // Fridge flush against top wall
   cells[1][2].prop = 'fridge';
   cells[1][2].solid = true;
   cells[1][2].interactable = {
@@ -56,9 +63,10 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 20
   };
 
-  cells[1][5].prop = 'terminal';
-  cells[1][5].solid = true;
-  cells[1][5].interactable = {
+  // Cyberdeck Terminal against top wall
+  cells[1][6].prop = 'terminal';
+  cells[1][6].solid = true;
+  cells[1][6].interactable = {
     id: 'terminal',
     label: 'CYBERDECK TERMINAL',
     description: 'Run a quick netrunner gig for Eurodollars.',
@@ -68,6 +76,7 @@ export function createApartmentZone(): ZoneData {
     minutesCost: 120
   };
 
+  // Exit door cleanly on top wall right side
   cells[0][7].prop = 'door_to_street';
   cells[0][7].solid = true;
   cells[0][7].interactable = {
@@ -79,7 +88,7 @@ export function createApartmentZone(): ZoneData {
     creditsDelta: 0,
     minutesCost: 10,
     targetZone: 'street',
-    targetSpawn: { x: 2, y: 2 }
+    targetSpawn: { x: 2, y: 3 }
   };
 
   return {
@@ -87,13 +96,13 @@ export function createApartmentZone(): ZoneData {
     name: 'MEGABUILDING APT',
     width,
     height,
-    spawn: { x: 3, y: 4 },
+    spawn: { x: 4, y: 4 },
     cells,
     decals: [
-      { kind: 'rug_shadow', x: 3.5, y: 4.5, alpha: 0.35 },
-      { kind: 'cable_strip', x: 2.3, y: 1.6, alpha: 0.85 },
-      { kind: 'neon_spill_cyan', x: 3.5, y: 1.4, alpha: 0.65 },
-      { kind: 'neon_spill_yellow', x: 6.8, y: 1.2, alpha: 0.55 }
+      { kind: 'rug_shadow', x: 4, y: 4, alpha: 0.35 },
+      { kind: 'cable_strip', x: 2, y: 1, alpha: 0.85 },
+      { kind: 'neon_spill_cyan', x: 3, y: 1, alpha: 0.6 },
+      { kind: 'neon_spill_yellow', x: 7, y: 1, alpha: 0.5 }
     ]
   };
 }
