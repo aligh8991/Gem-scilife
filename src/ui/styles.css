@@ -17,14 +17,55 @@ body,
   user-select: none;
 }
 
+/* Keep the canvas mounted behind UI */
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+/* UI overlay: transparent & non-blocking so the game stays visible in portrait too */
 #ui-root {
   position: fixed;
   inset: 0;
+  z-index: 10;
   pointer-events: none;
+  background: transparent;
 }
 
-#ui-root button {
+#ui-root button,
+#ui-root .hud-interactive {
   pointer-events: auto;
+}
+
+/* Portrait rotation hint: compact pill at the bottom, never a dark full-screen blocker */
+.rotate-hint,
+.orientation-overlay,
+[data-rotate-overlay] {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 35;
+  pointer-events: none;
+  background: rgba(14, 14, 28, 0.88);
+  color: #29f0ff;
+  border: 1px solid rgba(41, 240, 255, 0.55);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+@media (orientation: landscape) {
+  .rotate-hint,
+  .orientation-overlay,
+  [data-rotate-overlay] {
+    display: none !important;
+  }
 }
 
 .hud-toast {
