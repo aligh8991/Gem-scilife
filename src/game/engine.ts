@@ -2,14 +2,30 @@ import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { APARTMENT_THEMES, DEFAULT_CUSTOMIZATION, type ApartmentTheme } from '../config/customization';
 import { INTERACT_RADIUS, MINUTES_PER_SECOND, PLAYER_SPEED, TILE_SIZE } from '../config/constants';
 import { bakeAllAssets, type BakedAssets, type FacingDir } from '../gfx/pixelBaker';
-import type { CarKind, CharacterCustomization, GameState, GridPoint, InteractableDef, ZoneData, ZoneId } from '../types';
+import type {
+  CarKind,
+  CharacterCustomization,
+  GameState,
+  GridPoint,
+  InteractableDef,
+  PlacedFurnitureItem,
+  PlaceableFurnitureKind,
+  SaveSnapshot,
+  ZoneData,
+  ZoneId
+} from '../types';
 import { createApartmentZone } from '../zones/apartment';
+import { createLoungeZone } from '../zones/lounge';
+import { createLabZone } from '../zones/lab';
 import { createStreetZone } from '../zones/street';
 import { AtmosphereSystem } from './atmosphere';
 import { SynthAudio } from './audio';
 import { sampleDayNight } from './dayNight';
+import { addItemToInventory, createInitialInventory } from './inventory';
 import { distanceGrid, gridToIso, isoToGrid } from './iso';
 import { findPath } from './pathfinding';
+import { createInitialQuests, evaluateQuests } from './quests';
+import { clearSave, readSave, writeSave } from './saveSystem';
 
 interface StreetNpc {
   sprite: Sprite;
@@ -33,6 +49,107 @@ interface TrafficCar {
   speed: number;
 }
 
+function createDefaultFurniture(): PlacedFurnitureItem[] {
+  return [
+    {
+      id: 'apt_bed',
+      zoneId: 'apartment',
+      x: 2,
+      y: 2,
+      prop: 'bed',
+      interactable: {
+        id: 'bed',
+        label: 'CRYO BED',
+        description: 'Rest & auto-save your progress.',
+        actionLabel: 'SLEEP (+85 EN, +6h)',
+        energyDelta: 85,
+        creditsDelta: 0,
+        minutesCost: 360
+      }
+    },
+    {
+      id: 'apt_fridge',
+      zoneId: 'apartment',
+      x: 2,
+      y: 1,
+      prop: 'fridge',
+      interactable: {
+        id: 'fridge',
+        label: 'SYNTH DISPENSER',
+        description: 'Grab a synth-coffee boost.',
+        actionLabel: 'DRINK (+25 EN, -€$15)',
+        energyDelta: 25,
+        creditsDelta: -15,
+        minutesCost: 20
+      }
+    },
+    {
+      id: 'apt_term',
+      zoneId: 'apartment',
+      x: 7,
+      y: 1,
+      prop: 'terminal',
+      interactable: {
+        id: 'terminal',
+        label: 'CYBERDECK TERMINAL',
+        description: 'Run a netrunner gig for Eurodollars.',
+        actionLabel: 'NETRUN (+€$120, -25 EN)',
+        energyDelta: -25,
+        creditsDelta: 120,
+        minutesCost: 120
+      }
+    },
+    {
+      id: 'lounge_couch',
+      zoneId: 'lounge',
+      x: 4,
+      y: 3,
+      prop: 'couch',
+      interactable: {
+        id: 'couch',
+        label: 'HOLO LOUNGE COUCH',
+        description: 'Unwind above the neon skyline.',
+        actionLabel: 'RELAX (+20 EN, +30m)',
+        energyDelta: 20,
+        creditsDelta: 0,
+        minutesCost: 30
+      }
+    },
+    {
+      id: 'lab_table',
+      zoneId: 'lab',
+      x: 4,
+      y: 2,
+      prop: 'holo_table',
+      interactable: {
+        id: 'holo_table',
+        label: 'QUANTUM BENCH',
+        description: 'Synthesize a Cyber Shard.',
+        actionLabel: 'SYNTH (+€$85, -20 EN)',
+        energyDelta: -20,
+        creditsDelta: 85,
+        minutesCost: 90
+      }
+    },
+    {
+      id: 'lab_cryo',
+      zoneId: 'lab',
+      x: 2,
+      y: 2,
+      prop: 'cryo_pod',
+      interactable: {
+        id: 'cryo_pod',
+        label: 'CRYO RECOVERY POD',
+        description: 'Rapid neural recharge.',
+        actionLabel: 'CRYO (+55 EN, -€$30)',
+        energyDelta: 55,
+        creditsDelta: -30,
+        minutesCost: 60
+      }
+    }
+  ];
+}
+
 export class NeonGameEngine {
   private app!: Application;
   private assets!: BakedAssets;
@@ -44,6 +161,7 @@ export class NeonGameEngine {
   private decalLayer = new Container();
   private entityLayer = new Container();
   private emissiveLayer = new Container();
+  private lightPoolLayer = new Graphics();
   private nightOverlay = new Graphics();
 
   private atmosphere = new AtmosphereSystem();
@@ -54,16 +172,18 @@ export class NeonGameEngine {
 
   private zones: Record<ZoneId, ZoneData>;
   private currentZone: ZoneData;
+  private placedFurniture: PlacedFurnitureItem[] = createDefaultFurniture();
   private playerSprite!: Sprite;
-  private playerPos: GridPoint = { x: 4, y: 4 };
+  private playerPos: GridPoint = { x: 5, y: 4 };
   private facing: FacingDir = 'se';
   private path: GridPoint[] = [];
   private joystickVec = { x: 0, y: 0 };
+  private interactedIds = new Set<string>();
+  private gigsCompleted = 0;
   private animTime = 0;
   private stepCooldown = 0;
   private flickerTime = 0;
 
-  // Pinch-to-zoom state
   private zoom = 2;
   private activePointers = new Map<number, { x: number; y: number }>();
   private pinchStartDist = 0;
@@ -77,23 +197,67 @@ export class NeonGameEngine {
     this.onStateChange = onStateChange;
     this.zones = {
       apartment: createApartmentZone(),
+      lounge: createLoungeZone(),
+      lab: createLabZone(),
       street: createStreetZone()
     };
     this.currentZone = this.zones.apartment;
     this.playerPos = { ...this.currentZone.spawn };
 
-    this.state = {
-      zoneId: 'apartment',
-      energy: 80,
-      maxEnergy: 100,
-      credits: 200,
-      day: 1,
-      timeMinutes: 20 * 60 + 30,
-      activePrompt: null,
-      toast: null,
-      customization: { ...DEFAULT_CUSTOMIZATION },
-      zoom: this.zoom
-    };
+    const saved = readSave();
+    if (saved) {
+      const matchedTheme = APARTMENT_THEMES.find((t) => t.id === saved.apartmentThemeId);
+      if (matchedTheme) this.apartmentTheme = matchedTheme;
+      this.currentZone = this.zones[saved.zoneId] ?? this.zones.apartment;
+      this.playerPos = { ...saved.playerPos };
+      this.gigsCompleted = saved.gigsCompleted ?? 0;
+      this.placedFurniture =
+        saved.placedFurniture && saved.placedFurniture.length > 0
+          ? saved.placedFurniture
+          : createDefaultFurniture();
+
+      this.state = {
+        zoneId: this.currentZone.id,
+        energy: saved.energy,
+        maxEnergy: saved.maxEnergy,
+        credits: saved.credits,
+        day: saved.day,
+        timeMinutes: saved.timeMinutes,
+        activePrompt: null,
+        toast: 'Save restored',
+        customization: { ...DEFAULT_CUSTOMIZATION, ...saved.customization },
+        apartmentThemeId: this.apartmentTheme.id,
+        zoom: this.zoom,
+        quests: createInitialQuests(saved.completedQuestIds ?? []),
+        gigsCompleted: this.gigsCompleted,
+        lastSavedLabel: saved.savedAt,
+        inventory: saved.inventory && saved.inventory.length > 0 ? saved.inventory : createInitialInventory(),
+        selectedSlotIndex: 0,
+        buildMode: false,
+        pendingFurniture: 'holo_table'
+      };
+    } else {
+      this.state = {
+        zoneId: 'apartment',
+        energy: 80,
+        maxEnergy: 100,
+        credits: 200,
+        day: 1,
+        timeMinutes: 20 * 60 + 30,
+        activePrompt: null,
+        toast: null,
+        customization: { ...DEFAULT_CUSTOMIZATION },
+        apartmentThemeId: this.apartmentTheme.id,
+        zoom: this.zoom,
+        quests: createInitialQuests(),
+        gigsCompleted: 0,
+        lastSavedLabel: null,
+        inventory: createInitialInventory(),
+        selectedSlotIndex: 0,
+        buildMode: false,
+        pendingFurniture: 'holo_table'
+      };
+    }
   }
 
   async init(mount: HTMLElement): Promise<void> {
@@ -112,12 +276,14 @@ export class NeonGameEngine {
 
     this.entityLayer.sortableChildren = true;
     this.emissiveLayer.blendMode = 'add';
+    this.lightPoolLayer.blendMode = 'add';
     this.worldContainer.scale.set(this.zoom);
 
     this.worldContainer.addChild(this.floorLayer);
     this.worldContainer.addChild(this.decalLayer);
     this.worldContainer.addChild(this.entityLayer);
     this.worldContainer.addChild(this.emissiveLayer);
+    this.worldContainer.addChild(this.lightPoolLayer);
 
     this.app.stage.addChild(this.worldContainer);
     this.atmosphere.mount(this.worldContainer, this.app.stage);
@@ -170,8 +336,13 @@ export class NeonGameEngine {
           return;
         }
 
+        if (this.state.buildMode && this.currentZone.id !== 'street') {
+          this.placeFurnitureAt(tx, ty);
+          return;
+        }
+
         const cell = this.currentZone.cells[ty][tx];
-        if (cell.interactable && distanceGrid(this.playerPos.x, this.playerPos.y, tx, ty) <= INTERACT_RADIUS + 0.6) {
+        if (cell.interactable && distanceGrid(this.playerPos.x, this.playerPos.y, tx, ty) <= INTERACT_RADIUS + 0.8) {
           this.performInteraction(cell.interactable);
           return;
         }
@@ -203,6 +374,175 @@ export class NeonGameEngine {
     mount.addEventListener('pointercancel', releasePointer);
   }
 
+  public toggleBuildMode(): void {
+    if (this.currentZone.id === 'street') {
+      this.showToast('Build mode only works indoors');
+      return;
+    }
+    this.state.buildMode = !this.state.buildMode;
+    this.showToast(this.state.buildMode ? 'Build Mode ON — tap floor to place' : 'Build Mode OFF');
+    this.emitState();
+  }
+
+  public selectFurniture(prop: PlaceableFurnitureKind): void {
+    this.state.pendingFurniture = prop;
+    this.state.buildMode = true;
+    this.showToast(`Selected ${prop.replace('_', ' ')}`);
+    this.emitState();
+  }
+
+  public useInventorySlot(index: number): void {
+    const slot = this.state.inventory[index];
+    if (!slot) return;
+    this.state.selectedSlotIndex = index;
+
+    if (slot.placeableFurniture) {
+      this.selectFurniture(slot.placeableFurniture);
+      return;
+    }
+
+    this.state.energy = Math.max(0, Math.min(this.state.maxEnergy, this.state.energy + slot.energyRestore));
+    this.state.credits += slot.energyRestore === 0 ? slot.creditValue : 0;
+    this.state.inventory = addItemToInventory(this.state.inventory, slot.itemId, -1);
+    this.audio.playInteract();
+    this.showToast(`Used ${slot.name}`);
+    this.emitState();
+  }
+
+  private placeFurnitureAt(tx: number, ty: number): void {
+    const prop = this.state.pendingFurniture ?? 'holo_table';
+    if (tx <= 0 || ty <= 0 || tx >= this.currentZone.width - 1 || ty >= this.currentZone.height - 1) {
+      this.showToast('Cannot place on walls');
+      return;
+    }
+    const cell = this.currentZone.cells[ty][tx];
+    if (cell.solid || cell.prop) {
+      this.showToast('Tile occupied');
+      return;
+    }
+
+    const cost = prop === 'cryo_pod' ? 75 : prop === 'bed' ? 60 : 35;
+    if (this.state.credits < cost) {
+      this.showToast(`Need €$${cost}`);
+      return;
+    }
+
+    this.state.credits -= cost;
+    this.placedFurniture.push({
+      id: `custom_${Date.now()}_${tx}_${ty}`,
+      zoneId: this.currentZone.id as 'apartment' | 'lounge' | 'lab',
+      x: tx,
+      y: ty,
+      prop,
+      interactable: {
+        id: `custom_${prop}`,
+        label: prop.replace('_', ' ').toUpperCase(),
+        description: 'Custom sci-fi home furniture.',
+        actionLabel: prop === 'bed' || prop === 'cryo_pod' ? 'REST (+40 EN)' : 'INSPECT (+10 EN)',
+        energyDelta: prop === 'bed' || prop === 'cryo_pod' ? 40 : 10,
+        creditsDelta: 0,
+        minutesCost: 30
+      }
+    });
+
+    this.audio.playInteract();
+    this.showToast(`Placed ${prop.replace('_', ' ')}`);
+    this.loadZone(this.currentZone.id, this.playerPos);
+    this.emitState();
+  }
+
+  public saveGame(): void {
+    const label = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const snapshot: SaveSnapshot = {
+      version: 2,
+      savedAt: label,
+      zoneId: this.currentZone.id,
+      playerPos: { ...this.playerPos },
+      energy: this.state.energy,
+      maxEnergy: this.state.maxEnergy,
+      credits: this.state.credits,
+      day: this.state.day,
+      timeMinutes: this.state.timeMinutes,
+      apartmentThemeId: this.apartmentTheme.id,
+      customization: { ...this.state.customization },
+      completedQuestIds: this.state.quests.filter((q) => q.completed).map((q) => q.id),
+      gigsCompleted: this.gigsCompleted,
+      inventory: this.state.inventory,
+      placedFurniture: this.placedFurniture
+    };
+
+    const ok = writeSave(snapshot);
+    this.state.lastSavedLabel = ok ? label : this.state.lastSavedLabel;
+    this.audio.playInteract();
+    this.showToast(ok ? `Saved (${label})` : 'Save failed');
+    this.emitState();
+  }
+
+  public loadGame(): void {
+    const saved = readSave();
+    if (!saved) {
+      this.showToast('No saved game found');
+      return;
+    }
+
+    const matchedTheme = APARTMENT_THEMES.find((t) => t.id === saved.apartmentThemeId) ?? APARTMENT_THEMES[0];
+    this.apartmentTheme = matchedTheme;
+    this.assets.dispose();
+    this.assets = bakeAllAssets(this.apartmentTheme);
+
+    this.state.customization = { ...DEFAULT_CUSTOMIZATION, ...saved.customization };
+    this.playerSprites = this.assets.bakePlayerSprites(this.state.customization);
+
+    this.state.energy = saved.energy;
+    this.state.maxEnergy = saved.maxEnergy;
+    this.state.credits = saved.credits;
+    this.state.day = saved.day;
+    this.state.timeMinutes = saved.timeMinutes;
+    this.state.apartmentThemeId = matchedTheme.id;
+    this.gigsCompleted = saved.gigsCompleted ?? 0;
+    this.state.gigsCompleted = this.gigsCompleted;
+    this.state.quests = createInitialQuests(saved.completedQuestIds ?? []);
+    this.state.inventory = saved.inventory && saved.inventory.length > 0 ? saved.inventory : createInitialInventory();
+    this.placedFurniture =
+      saved.placedFurniture && saved.placedFurniture.length > 0
+        ? saved.placedFurniture
+        : createDefaultFurniture();
+    this.state.lastSavedLabel = saved.savedAt;
+
+    this.loadZone(saved.zoneId, saved.playerPos);
+    this.audio.playDoor();
+    this.showToast('Save loaded');
+    this.emitState();
+  }
+
+  public resetGame(): void {
+    clearSave();
+    this.apartmentTheme = APARTMENT_THEMES[0];
+    this.assets.dispose();
+    this.assets = bakeAllAssets(this.apartmentTheme);
+
+    this.interactedIds.clear();
+    this.gigsCompleted = 0;
+    this.placedFurniture = createDefaultFurniture();
+    this.state.customization = { ...DEFAULT_CUSTOMIZATION };
+    this.playerSprites = this.assets.bakePlayerSprites(this.state.customization);
+
+    this.state.energy = 80;
+    this.state.maxEnergy = 100;
+    this.state.credits = 200;
+    this.state.day = 1;
+    this.state.timeMinutes = 20 * 60 + 30;
+    this.state.apartmentThemeId = this.apartmentTheme.id;
+    this.state.quests = createInitialQuests();
+    this.state.inventory = createInitialInventory();
+    this.state.gigsCompleted = 0;
+    this.state.lastSavedLabel = null;
+
+    this.loadZone('apartment', { x: 5, y: 4 });
+    this.showToast('New run started');
+    this.emitState();
+  }
+
   public setZoom(next: number): void {
     this.zoom = Math.max(1.25, Math.min(3.5, Number(next.toFixed(2))));
     this.worldContainer.scale.set(this.zoom);
@@ -216,10 +556,12 @@ export class NeonGameEngine {
 
   public setApartmentTheme(theme: ApartmentTheme): void {
     this.apartmentTheme = theme;
+    this.state.apartmentThemeId = theme.id;
     this.assets.dispose();
     this.assets = bakeAllAssets(this.apartmentTheme);
     this.loadZone(this.state.zoneId, this.playerPos);
     this.showToast(`Theme: ${theme.label}`);
+    this.emitState();
   }
 
   public toggleMute(): boolean {
@@ -252,10 +594,39 @@ export class NeonGameEngine {
     }
   }
 
+  private refreshQuests(): void {
+    const { quests, newlyCompleted } = evaluateQuests(this.state.quests, {
+      zoneId: this.currentZone.id,
+      credits: this.state.credits,
+      energy: this.state.energy,
+      gigsCompleted: this.gigsCompleted,
+      interactedIds: this.interactedIds
+    });
+
+    if (newlyCompleted.length > 0) {
+      this.state.quests = quests;
+      const bonus = newlyCompleted.reduce((sum, q) => sum + q.rewardCredits, 0);
+      this.state.credits += bonus;
+      this.audio.playInteract();
+      this.showToast(`Contract complete! +€$${bonus}`);
+    }
+  }
+
   private performInteraction(def: InteractableDef): void {
     if (def.creditsDelta < 0 && this.state.credits + def.creditsDelta < 0) {
       this.showToast('Not enough Eurodollars (€$)');
       return;
+    }
+
+    this.interactedIds.add(def.id);
+    if (def.id === 'terminal') {
+      this.gigsCompleted += 1;
+      this.state.gigsCompleted = this.gigsCompleted;
+      this.state.inventory = addItemToInventory(this.state.inventory, 'cyber_shard', 1);
+    } else if (def.id === 'fridge') {
+      this.state.inventory = addItemToInventory(this.state.inventory, 'synth_coffee', 1);
+    } else if (def.id === 'ramen_stall') {
+      this.state.inventory = addItemToInventory(this.state.inventory, 'ramen_bowl', 1);
     }
 
     this.state.credits += def.creditsDelta;
@@ -269,8 +640,12 @@ export class NeonGameEngine {
     } else {
       this.audio.playInteract();
       this.showToast(`${def.label}: Done`);
+      if (def.id === 'bed') {
+        this.saveGame();
+      }
     }
 
+    this.refreshQuests();
     this.emitState();
   }
 
@@ -282,7 +657,7 @@ export class NeonGameEngine {
         this.state.toast = null;
         this.emitState();
       }
-    }, 2200);
+    }, 2400);
   }
 
   private advanceTime(minutes: number): void {
@@ -378,9 +753,36 @@ export class NeonGameEngine {
     }
   }
 
+  private applyZoneFurniture(): void {
+    for (let y = 0; y < this.currentZone.height; y++) {
+      for (let x = 0; x < this.currentZone.width; x++) {
+        const cell = this.currentZone.cells[y][x];
+        const isWallOrDoor =
+          cell.prop?.startsWith('wall_') || cell.prop?.startsWith('door_');
+        if (!isWallOrDoor) {
+          cell.prop = undefined;
+          cell.solid = false;
+          cell.interactable = undefined;
+        }
+      }
+    }
+
+    for (const item of this.placedFurniture) {
+      if (item.zoneId !== this.currentZone.id) continue;
+      if (item.y < 0 || item.x < 0 || item.y >= this.currentZone.height || item.x >= this.currentZone.width) continue;
+      const cell = this.currentZone.cells[item.y][item.x];
+      cell.prop = item.prop;
+      cell.solid = true;
+      cell.interactable = item.interactable;
+    }
+  }
+
   private loadZone(id: ZoneId, spawn: GridPoint): void {
     this.currentZone = this.zones[id];
     this.state.zoneId = id;
+    if (id === 'street') this.state.buildMode = false;
+
+    this.applyZoneFurniture();
     this.playerPos = { ...spawn };
     this.path = [];
     this.flickerSprites = [];
@@ -442,6 +844,7 @@ export class NeonGameEngine {
     this.playerSprite.anchor.set(0.5, 0.9);
     this.entityLayer.addChild(this.playerSprite);
     this.syncPlayerSprite();
+    this.refreshQuests();
   }
 
   private canStand(x: number, y: number): boolean {
@@ -499,11 +902,13 @@ export class NeonGameEngine {
     this.advanceTime(dt * MINUTES_PER_SECOND);
     this.atmosphere.resize(this.app.screen.width, this.app.screen.height);
 
+    const moveVec = this.joystickVec;
+
     let moving = false;
-    const jMag = Math.hypot(this.joystickVec.x, this.joystickVec.y);
-    if (jMag > 0.12) {
-      const stepX = this.joystickVec.x * PLAYER_SPEED * dt;
-      const stepY = this.joystickVec.y * PLAYER_SPEED * dt;
+    if (Math.hypot(moveVec.x, moveVec.y) > 0.12) {
+      this.path = [];
+      const stepX = moveVec.x * PLAYER_SPEED * dt;
+      const stepY = moveVec.y * PLAYER_SPEED * dt;
 
       if (this.canStand(this.playerPos.x + stepX, this.playerPos.y)) this.playerPos.x += stepX;
       if (this.canStand(this.playerPos.x, this.playerPos.y + stepY)) this.playerPos.y += stepY;
@@ -574,7 +979,30 @@ export class NeonGameEngine {
 
     const isNight = sample.phaseLabel === 'NIGHT';
     const isDusk = sample.phaseLabel === 'DUSK';
-    this.emissiveLayer.alpha = isNight ? 0.95 : isDusk ? 0.65 : 0.22;
+    this.emissiveLayer.alpha = isNight ? 0.98 : isDusk ? 0.68 : 0.25;
+
+    // True multi-ring radial light pools around player visor, doors, lamps, and sci-fi furniture
+    this.lightPoolLayer.clear();
+    const poolAlphaBase = isNight ? 0.24 : isDusk ? 0.14 : 0.05;
+
+    const drawPool = (gx: number, gy: number, color: number, radius: number) => {
+      const px = gx * TILE_SIZE + TILE_SIZE / 2;
+      const py = gy * TILE_SIZE + TILE_SIZE / 2;
+      this.lightPoolLayer.circle(px, py, radius);
+      this.lightPoolLayer.fill({ color, alpha: poolAlphaBase * 0.45 });
+      this.lightPoolLayer.circle(px, py, radius * 0.55);
+      this.lightPoolLayer.fill({ color, alpha: poolAlphaBase });
+    };
+
+    drawPool(this.playerPos.x, this.playerPos.y, 0x29f0ff, 56);
+    for (let y = 0; y < this.currentZone.height; y++) {
+      for (let x = 0; x < this.currentZone.width; x++) {
+        const prop = this.currentZone.cells[y][x].prop;
+        if (prop === 'streetlamp') drawPool(x, y, 0xf7df38, 92);
+        else if (prop === 'holo_sign' || prop === 'ramen_stall') drawPool(x, y, 0xff2a85, 84);
+        else if (prop === 'cryo_pod' || prop === 'terminal') drawPool(x, y, 0x29f0ff, 64);
+      }
+    }
 
     const rainIntensity = isNight ? 1 : isDusk ? 0.5 : 0;
     this.atmosphere.update(dt, this.currentZone.id, rainIntensity);
@@ -589,7 +1017,7 @@ export class NeonGameEngine {
 
     this.nightOverlay.clear();
     this.nightOverlay.rect(0, 0, this.app.screen.width, this.app.screen.height);
-    this.nightOverlay.fill({ color: sample.overlayColor, alpha: sample.overlayAlpha });
+    this.nightOverlay.fill({ color: sample.overlayColor, alpha: sample.overlayAlpha * 0.78 });
   }
 
   private updateActivePrompt(): void {
