@@ -204,3 +204,25 @@ export function bufferToTexture(buf: PixelBuffer): Texture {
   });
   return new Texture({ source });
 }
+
+export function drawAsciiStamp(
+  buf: PixelBuffer,
+  rows: string[],
+  palette: Record<string, string>,
+  ox: number,
+  oy: number,
+  flipX = false
+): void {
+  const h = rows.length;
+  for (let y = 0; y < h; y++) {
+    const row = rows[y];
+    const w = row.length;
+    for (let x = 0; x < w; x++) {
+      const ch = row[flipX ? w - 1 - x : x];
+      if (ch === '.' || ch === ' ') continue;
+      const color = palette[ch];
+      if (!color) continue;
+      putPx(buf, ox + x, oy + y, color);
+    }
+  }
+}
